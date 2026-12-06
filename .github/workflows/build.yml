@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [cyd, cyd2usb, cyd2b, cyd35]
+        env: [cyd, cyd2usb, cyd2b, cyd40]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,7 +72,7 @@ jobs:
             | `cyd` | 2.8" ILI9341, normal colours: the standard CYD. **Try this first.** |
             | `cyd2usb` | 2.8" ST7789: "2 USB" boards with an ST7789 display |
             | `cyd2b` | 2.8" ILI9341, inverted colours |
-            | `cyd35` | 3.5" ST7796 480×320 (the 2.8" layout is shown centred) |
+            | `cyd40` | 4.0" ST7796 480×320 (the 2.8" layout is shown centred) |
 
             Wrong file = white screen or a negative picture. Nothing is damaged, just try another one.
 

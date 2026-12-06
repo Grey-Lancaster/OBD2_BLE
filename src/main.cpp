@@ -48,7 +48,7 @@
 #define LED_G 16
 #define LED_B 17
 
-#define BL_PIN TFT_BL  // 21 on the 2.8" boards, 27 on the 3.5"
+#define BL_PIN TFT_BL  // 21 on the 2.8" boards, 27 on the 4.0"
 #define BL_CHANNEL 0
 
 // Colours
@@ -148,7 +148,7 @@ static void setBacklight() {
   ledcWrite(BL_CHANNEL, 255);
 }
 
-// Rotation, colour inversion and the 3.5" centred viewport. Safe to call again at any time.
+// Rotation, colour inversion and the 4.0" centred viewport. Safe to call again at any time.
 static void applyDisplay() {
 #ifdef TFT_INVERSION_ON
   const bool invBase = true;
@@ -159,7 +159,7 @@ static void applyDisplay() {
   tft.setRotation(flipped ? 3 : 1);  // landscape: 1 = USB on the right, 3 = turned 180 degrees
   tft.invertDisplay(invBase != invertColours);
   tft.fillScreen(C_BG);
-  // Bigger panels (3.5"): draw the 320x240 layout centred. All drawing and the touch
+  // Bigger panels (4.0"): draw the 320x240 layout centred. All drawing and the touch
   // calibration use viewport coordinates, so nothing else needs to know.
   if (tft.width() > W || tft.height() > H) tft.setViewport((tft.width() - W) / 2, (tft.height() - H) / 2, W, H);
 }
@@ -220,7 +220,7 @@ static uint16_t median3(uint16_t a, uint16_t b, uint16_t c) {
 }
 
 #ifdef TOUCH_CS
-// 3.5" board: touch shares the display's SPI bus, so TFT_eSPI reads it (a bit-banged
+// 4.0" board: touch shares the display's SPI bus, so TFT_eSPI reads it (a bit-banged
 // driver would take over the display's pins). Raw 12-bit values go through the same
 // 5-point calibration as the 2.8" boards.
 static void xptBegin() {}
@@ -1983,7 +1983,7 @@ static lv_color_t lvPixels[320 * 10];
 static void lvFlush(lv_disp_drv_t *disp, const lv_area_t *a, lv_color_t *colors) {
   uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
   tft.setSwapBytes(true);
-  tft.pushImage(a->x1, a->y1, w, h, (uint16_t *)&colors->full);  // respects the 3.5" viewport
+  tft.pushImage(a->x1, a->y1, w, h, (uint16_t *)&colors->full);  // respects the 4.0" viewport
   tft.setSwapBytes(false);
   lv_disp_flush_ready(disp);
 }
@@ -2270,7 +2270,7 @@ static void handleHostname() {
 
 // Screen mirror: reads the display's own GRAM back over the TFT's MISO line (already
 // wired on every panel this project supports -- it's the 2.8" boards' own readback pin,
-// and on the 3.5"/4" board it's shared with the resistive touch controller's SPI bus,
+// and on the 4.0" board it's shared with the resistive touch controller's SPI bus,
 // so touch working there already proves it's connected) and streams it out as a 24-bit
 // BMP of the 320x240 logical canvas. That matches tft.setViewport()'s centred viewport
 // (see applyDisplay()), so this mirrors exactly what's drawn, not the letterboxed
@@ -2305,7 +2305,7 @@ static void handleScreenBmp() {
     tft.readRect(0, y, W, 1, rowPix);
     for (int x = 0; x < W; x++) {
       uint16_t p = rowPix[x];
-#ifdef BOARD_CYD35
+#ifdef BOARD_CYD40
       // The ST7796's readback arrives one bit late: TFT_eSPI hands back each pixel's two
       // bytes (byte-swapped for pushRect) shifted right by one bit, with the next pixel's
       // top bit missing from its bottom. Undo both. Confirmed on this exact board (the

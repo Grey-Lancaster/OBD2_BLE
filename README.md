@@ -67,7 +67,7 @@ app slots). Libraries: `bodmer/TFT_eSPI@2.5.43`, `powerbroker2/ELMDuino@3.4.1`,
 Windows, `.\flash.ps1` finds the CH340 port and flashes `bin/` with esptool.
 
 Build options (same panels as CYD-OBD2): `cyd` (2.8" ILI9341, try first), `cyd2usb` (2.8"
-ST7789), `cyd2b` (2.8" ILI9341 inverted), `cyd35` (3.5" ST7796).
+ST7789), `cyd2b` (2.8" ILI9341 inverted), `cyd40` (4.0" ST7796).
 
 ## Status
 
