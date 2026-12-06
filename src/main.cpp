@@ -2132,7 +2132,8 @@ static void handleRoot() {
          ".mu{color:var(--mu)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--ed);vertical-align:top}"
          "th{color:var(--mu);font-weight:600}.code{font-weight:700;white-space:nowrap}.st{color:var(--bad)}.pe{color:var(--warn)}.cl{color:var(--mu)}"
          "a{color:var(--ac)}.ff{font-size:.88rem;color:var(--mu)}.dd{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dd select,.dd input,.dd button{font:inherit;padding:5px 8px;border:1px solid var(--ed);border-radius:6px;background:var(--bg);color:var(--tx)}.dd button{background:var(--ac);color:#fff;border-color:var(--ac);cursor:pointer}</style></head><body><main>");
-  h += F("<h1>CYD-OBD-BLE</h1><p class='mu'>Saved trouble code history. Firmware v" FW_VERSION " &middot; <a href='/update'>Firmware update</a> &middot; <a href='/api/history'>JSON</a></p>");
+  h += F("<h1>CYD-OBD-BLE</h1><p class='mu'>Saved trouble code history. Firmware v" FW_VERSION " &middot; <a href='/update'>Firmware update</a> &middot; <a href='/api/history'>JSON</a>"
+         " &middot; <a href='/share'>Share screen</a> &middot; <a href='/screen.bmp'>Raw screen mirror</a></p>");
 
   String tags[8];
   int nv = histVehicles(tags, 8);
@@ -2267,6 +2268,100 @@ static void handleHostname() {
   web.send(303);
 }
 
+// Screen mirror: reads the display's own GRAM back over the TFT's MISO line (already
+// wired on every panel this project supports -- it's the 2.8" boards' own readback pin,
+// and on the 3.5"/4" board it's shared with the resistive touch controller's SPI bus,
+// so touch working there already proves it's connected) and streams it out as a 24-bit
+// BMP of the 320x240 logical canvas. That matches tft.setViewport()'s centred viewport
+// (see applyDisplay()), so this mirrors exactly what's drawn, not the letterboxed
+// borders on the bigger panels, and needs no rotation/offset handling of its own.
+static void handleScreenBmp() {
+  const uint32_t rowBytes = (uint32_t)W * 3;  // 320*3 = 960, a multiple of 4: no BMP row padding needed
+  const uint32_t pixelDataSize = rowBytes * H;
+  const uint32_t fileSize = 54 + pixelDataSize;
+
+  uint8_t header[54] = {0};
+  header[0] = 'B'; header[1] = 'M';
+  memcpy(&header[2], &fileSize, 4);
+  uint32_t dataOffset = 54;
+  memcpy(&header[10], &dataOffset, 4);
+  uint32_t dibSize = 40;
+  memcpy(&header[14], &dibSize, 4);
+  int32_t w32 = W, hNeg = -H;  // negative height = rows stored top-down
+  memcpy(&header[18], &w32, 4);
+  memcpy(&header[22], &hNeg, 4);
+  uint16_t planes = 1, bpp = 24;
+  memcpy(&header[26], &planes, 2);
+  memcpy(&header[28], &bpp, 2);
+  memcpy(&header[34], &pixelDataSize, 4);
+
+  web.setContentLength(fileSize);
+  web.send(200, "image/bmp", "");
+  web.sendContent((const char *)header, sizeof(header));
+
+  uint16_t rowPix[W];
+  uint8_t rowOut[W * 3];
+  for (int y = 0; y < H; y++) {
+    tft.readRect(0, y, W, 1, rowPix);
+    for (int x = 0; x < W; x++) {
+      uint16_t p = rowPix[x];
+#ifdef BOARD_CYD35
+      // The ST7796's readback arrives one bit late: TFT_eSPI hands back each pixel's two
+      // bytes (byte-swapped for pushRect) shifted right by one bit, with the next pixel's
+      // top bit missing from its bottom. Undo both. Confirmed on this exact board (the
+      // Freenove 4" panel this env targets) via /debug/rawpix-style probing.
+      auto unswap = [](uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); };
+      uint16_t next = (x + 1 < W) ? unswap(rowPix[x + 1]) : 0;
+      p = (uint16_t)((unswap(p) << 1) | (next >> 15));
+#else
+      // ILI9341 (cyd/cyd2b) and ST7789 (cyd2usb) take the same generic 18-bit RGB
+      // readback path in TFT_eSPI (only ST7796/ST7735/ILI9488 get their own branch), which
+      // comes back two bytes out of step: this pixel's red/green are actually the
+      // *previous* pixel's, and its blue is this pixel's own top bits. Confirmed on a
+      // real 2.8" ILI9341 CYD; cyd2usb's ST7789 isn't separately confirmed but takes the
+      // identical TFT_eSPI code path, so the same fix-up should hold.
+      auto unswap = [](uint16_t v) { return (uint16_t)((v >> 8) | (v << 8)); };
+      uint16_t cur = unswap(p), prev = x > 0 ? unswap(rowPix[x - 1]) : 0;
+      uint16_t r5 = ((prev >> 5) & 0x3F) >> 1, g6 = (prev & 0x1F) << 1, b5 = cur >> 11;
+      p = (uint16_t)((r5 << 11) | (g6 << 5) | b5);
+#endif
+      uint8_t r = (p >> 11) & 0x1F, g = (p >> 5) & 0x3F, b = p & 0x1F;
+      uint8_t r8 = (r * 255) / 31, g8 = (g * 255) / 63, b8 = (b * 255) / 31;
+      // No un-invert step even with invertColours on: the readback already matches what
+      // the panel shows either way (confirmed on the 2.8" board).
+      rowOut[x * 3 + 0] = b8;
+      rowOut[x * 3 + 1] = g8;
+      rowOut[x * 3 + 2] = r8;
+    }
+    web.sendContent((const char *)rowOut, rowBytes);
+  }
+}
+
+// A friendly page around /screen.bmp: full-size, auto-refreshing, with a save link --
+// for grabbing a quick shot of the screen to post or send, rather than reading raw
+// pixel data.
+static void handleShare() {
+  String html;
+  html.reserve(1024);
+  html += F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+             "<title>CYD-OBD-BLE - screen</title><style>"
+             ":root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--mu:#5d6676;--ed:#dde1e7;--ac:#0a84c6}"
+             "@media(prefers-color-scheme:dark){:root{--bg:#11151c;--card:#1a2029;--tx:#e6e9ef;--mu:#9aa3b2;--ed:#2c3440;--ac:#2aa8ec}}"
+             "body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}"
+             "main{max-width:480px;margin:0 auto;padding:20px 16px 40px}h1{margin:0 0 4px}"
+             ".card{background:var(--card);border:1px solid var(--ed);border-radius:10px;overflow:hidden;margin:14px 0}"
+             ".mu{color:var(--mu)}a{color:var(--ac)}</style></head><body><main>");
+  html += F("<h1>CYD-OBD-BLE</h1>"
+             "<div class='card'><img id='shot' src='/screen.bmp' style='display:block;width:100%;image-rendering:pixelated' "
+             "onload=\"document.getElementById('ts').textContent=new Date().toLocaleTimeString()\"></div>"
+             "<p class='mu'>Last updated <span id='ts'>just now</span></p>"
+             "<p><a href='/screen.bmp' download='cyd-obd-ble.bmp'>Save image</a> &middot; "
+             "<a href=\"javascript:document.getElementById('shot').src='/screen.bmp?'+Date.now()\">Refresh</a> "
+             "&middot; <a href='/'>Back</a></p>");
+  html += F("</main></body></html>");
+  web.send(200, "text/html", html);
+}
+
 static void handleJson() {
   String j = "[";
   for (int i = 0; i < histCount; i++) {
@@ -2344,6 +2439,8 @@ static void homeStartServices() {
   web.on("/settings", HTTP_POST, handleSettings);
   web.on("/hostname", HTTP_POST, handleHostname);
   web.on("/drivedate", HTTP_POST, handleDriveDate);
+  web.on("/screen.bmp", HTTP_GET, handleScreenBmp);
+  web.on("/share", HTTP_GET, handleShare);
   ElegantOTA.begin(&web);
   ElegantOTA.onStart([]() {
     homeOtaRunning = true;
