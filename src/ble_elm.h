@@ -42,11 +42,13 @@ extern BleElmStream bleStream;
 
 void bleInit(const char *localName);
 
-// Scans for `seconds`, calling cb(name, mac, rssi) for every advertisement seen. Blocking.
-typedef void (*BleDeviceFoundCb)(const char *name, const uint8_t mac[6], int rssi);
+// Scans for `seconds`, calling cb(name, mac, addrType, rssi) for every advertisement seen.
+// addrType is the BLE_ADDR_* the device advertised with (public/random/etc) -- pass it back
+// into bleConnect() unchanged; guessing it wrong is a silent-timeout connect failure. Blocking.
+typedef void (*BleDeviceFoundCb)(const char *name, const uint8_t mac[6], uint8_t addrType, int rssi);
 void bleScan(uint32_t seconds, BleDeviceFoundCb cb);
 
-bool bleConnect(const uint8_t mac[6]);
+bool bleConnect(const uint8_t mac[6], uint8_t addrType);
 bool bleConnected();
 void bleDisconnect();
 void bleEnd();  // release the BLE stack's memory for good (WiFi "home mode")

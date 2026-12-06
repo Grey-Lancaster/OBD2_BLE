@@ -76,7 +76,10 @@ class ScanCB : public NimBLEAdvertisedDeviceCallbacks {
     uint8_t mac[6] = {0};
     if (sscanf(addr.c_str(), "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6)
       for (int i = 0; i < 6; i++) mac[i] = (uint8_t)m[i];
-    gFoundCb(name.c_str(), mac, d->getRSSI());
+    uint8_t addrType = d->getAddress().getType();
+    Serial.printf("BLE scan: %s %s type=%u rssi %d\n", name.length() ? name.c_str() : "(no name)",
+                  addr.c_str(), addrType, d->getRSSI());
+    gFoundCb(name.c_str(), mac, addrType, d->getRSSI());
   }
 };
 static ScanCB gScanCb;
@@ -111,6 +114,22 @@ static const BleProfile kProfiles[] = {
     {"ffe0", "ffe1", "ffe1", "HM-10/JDY UART-style"},
 };
 
+// NimBLEUtils::returnCodeToString() is compiled out by default (nimconfig.h), so it always
+// returns ""; name the handful of codes we actually see at connect time ourselves.
+static const char *rcName(int rc) {
+  switch (rc) {
+    case 0: return "success";
+    case BLE_HS_ENOTCONN: return "not connected";
+    case BLE_HS_ETIMEOUT: return "timeout -- no response from the adapter at that address/type";
+    case BLE_HS_EDONE: return "already connected to this address";
+    case BLE_HS_EALREADY: return "already connecting to this address";
+    case BLE_HS_EREJECT: return "connection rejected by peer";
+    case BLE_HS_ENOADDR: return "no address available";
+    case BLE_HS_ENOTSYNCED: return "host not synced with controller yet";
+    default: return "see NimBLE's BLE_HS_* codes";
+  }
+}
+
 static NimBLEClient *gClient = nullptr;
 static NimBLERemoteCharacteristic *gRx = nullptr;
 
@@ -123,28 +142,38 @@ class ClientCB : public NimBLEClientCallbacks {
 };
 static ClientCB gClientCb;
 
-bool bleConnect(const uint8_t mac[6]) {
+bool bleConnect(const uint8_t mac[6], uint8_t addrType) {
   bleDisconnect();
   char s[18];
   snprintf(s, sizeof(s), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-  NimBLEAddress addr(s);
+  uint8_t macCopy[6];
+  memcpy(macCopy, mac, 6);
+  NimBLEAddress addr(macCopy, addrType);  // addrType matters: wrong type = connect() silently never finds the peer
 
+  Serial.printf("BLE: connecting to %s (addr type %u)...\n", s, addrType);
   gClient = NimBLEDevice::createClient();
   gClient->setClientCallbacks(&gClientCb, false);
   gClient->setConnectTimeout(8);
   if (!gClient->connect(addr)) {
-    Serial.println("BLE: connect failed");
+    int rc = gClient->getLastError();
+    Serial.printf("BLE: connect failed, rc=%d (%s)\n", rc, rcName(rc));
     NimBLEDevice::deleteClient(gClient);
     gClient = nullptr;
     return false;
   }
+  Serial.printf("BLE: connected, MTU=%u\n", gClient->getMTU());
 
   NimBLERemoteCharacteristic *rx = nullptr, *tx = nullptr;
   for (auto &p : kProfiles) {
     NimBLERemoteService *svc = gClient->getService(p.svc);
+    Serial.printf("BLE: profile %s (service %s): %s\n", p.label, p.svc, svc ? "service found" : "no such service");
     if (!svc) continue;
     NimBLERemoteCharacteristic *n = svc->getCharacteristic(p.notify);
     NimBLERemoteCharacteristic *w = svc->getCharacteristic(p.write);
+    Serial.printf("  notify %s: %s%s  write %s: %s%s\n", p.notify, n ? "found" : "missing",
+                  n && (n->canNotify() || n->canIndicate()) ? ", notifiable" : (n ? ", NOT notifiable" : ""),
+                  p.write, w ? "found" : "missing",
+                  w && (w->canWrite() || w->canWriteNoResponse()) ? ", writable" : (w ? ", NOT writable" : ""));
     if (n && w && (n->canNotify() || n->canIndicate()) && (w->canWrite() || w->canWriteNoResponse())) {
       rx = n;
       tx = w;
@@ -155,9 +184,14 @@ bool bleConnect(const uint8_t mac[6]) {
   if (!rx || !tx) {
     Serial.println("BLE: no known profile matched, probing all services...");
     auto *services = gClient->getServices(true);
+    Serial.printf("BLE: adapter exposes %u service(s)\n", (unsigned)services->size());
     for (auto *svc : *services) {
       auto *chars = svc->getCharacteristics(true);
+      Serial.printf("  service %s: %u characteristic(s)\n", svc->getUUID().toString().c_str(), (unsigned)chars->size());
       for (auto *ch : *chars) {
+        Serial.printf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d\n",
+                      ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
+                      ch->canWriteNoResponse(), ch->canRead());
         if (!rx && (ch->canNotify() || ch->canIndicate())) rx = ch;
         if (!tx && (ch->canWrite() || ch->canWriteNoResponse())) tx = ch;
       }

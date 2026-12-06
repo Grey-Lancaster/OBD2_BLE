@@ -99,6 +99,7 @@ static String detectedBy;   // "VIN" or "protocol"
 static int codeAlert = 0;   // last code read: 0 none, 1 pending only, 2 stored codes
 
 static uint8_t adapterMac[6];
+static uint8_t adapterAddrType = 0;  // BLE_ADDR_PUBLIC/RANDOM/etc, as advertised; 0 (public) for old saved adapters
 static bool haveAdapter = false;
 static String adapterName;
 static String protoText = "?";
@@ -1772,6 +1773,7 @@ static void drawPage() {
 struct Found {
   String name;
   uint8_t mac[6];
+  uint8_t addrType;
 };
 static Found found[5];
 static int foundCount = 0;
@@ -1815,23 +1817,26 @@ static void drawPickList() {
 
 static void useAdapter(const Found &f) {
   memcpy(adapterMac, f.mac, 6);
+  adapterAddrType = f.addrType;
   adapterName = f.name;
   haveAdapter = true;
   prefs.putBytes("mac", adapterMac, 6);
+  prefs.putUChar("atype", adapterAddrType);
   prefs.putString("name", adapterName);
   state = ST_CONNECT;
 }
 
 // NimBLE calls onResult() once per advertisement packet, not once per device
 // (a device sends several a second), so drop repeats by MAC ourselves.
-static void onBleDeviceFound(const char *name, const uint8_t mac[6], int rssi) {
+static void onBleDeviceFound(const char *name, const uint8_t mac[6], uint8_t addrType, int rssi) {
   for (int i = 0; i < foundCount; i++)
     if (memcmp(found[i].mac, mac, 6) == 0) return;
   if (foundCount >= 5) return;
   Found &f = found[foundCount];
   f.name = String(name);
   memcpy(f.mac, mac, 6);
-  Serial.printf("Found %s %s rssi %d\n", f.name.c_str(), macToString(f.mac).c_str(), rssi);
+  f.addrType = addrType;
+  Serial.printf("Found %s %s type=%u rssi %d\n", f.name.c_str(), macToString(f.mac).c_str(), addrType, rssi);
   foundCount++;
 }
 
@@ -1882,14 +1887,14 @@ static void enterInit() {
 static void tryConnect() {
   showMessage("Connecting", adapterName.length() ? adapterName : macToString(adapterMac), "BLE...");
   connectTries++;
-  bool ok = bleConnect(adapterMac);
+  bool ok = bleConnect(adapterMac, adapterAddrType);
   if (ok) {
     Serial.println("BLE connected");
     connectTries = 0;
     connectFails = 0;
     enterInit();
   } else {
-    Serial.println("BLE connect failed");
+    Serial.printf("BLE connect failed (try %d, %d in a row)\n", connectTries, connectFails + 1);
     if (++connectFails >= 3) {  // adapter out of reach: probably in the house
       enterHome();
       return;
@@ -2659,6 +2664,7 @@ void setup() {
   if (!haveAff || held) calibrateTouch();
 
   haveAdapter = prefs.getBytes("mac", adapterMac, 6) == 6;
+  adapterAddrType = prefs.getUChar("atype", 0);
   adapterName = prefs.getString("name", "");
 
   bleInit("CYD-OBD-BLE");
