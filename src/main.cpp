@@ -1885,6 +1885,37 @@ static void enterInit() {
   nextAttempt = 0;
 }
 
+// Some adapters pick a new static-random BLE address every power-up (the type is fixed by
+// our earlier fix, but the address itself can still change), which would otherwise mean
+// retrying a now-dead address forever. A short rescan for a device with the same name,
+// right after the first failure of a streak, catches that and updates the saved adapter
+// before we give up and fall back to WiFi home mode. Returns true if the address changed.
+static bool refreshAdapterAddress() {
+  if (!adapterName.length()) return false;
+  foundCount = 0;
+  dbgLogf("BLE: rescanning for '%s' in case its address changed...", adapterName.c_str());
+  bleScan(4, onBleDeviceFound);
+  for (int i = 0; i < foundCount; i++) {
+    if (found[i].name == adapterName) {
+      bool changed = memcmp(found[i].mac, adapterMac, 6) != 0 || found[i].addrType != adapterAddrType;
+      if (changed) {
+        dbgLogf("BLE: %s's address changed (%s type %u -> %s type %u), updating saved adapter",
+                adapterName.c_str(), macToString(adapterMac).c_str(), adapterAddrType,
+                macToString(found[i].mac).c_str(), found[i].addrType);
+        memcpy(adapterMac, found[i].mac, 6);
+        adapterAddrType = found[i].addrType;
+        prefs.putBytes("mac", adapterMac, 6);
+        prefs.putUChar("atype", adapterAddrType);
+      } else {
+        dbgLogf("BLE: %s still at the same address", adapterName.c_str());
+      }
+      return changed;
+    }
+  }
+  dbgLogf("BLE: %s not seen in that scan", adapterName.c_str());
+  return false;
+}
+
 static void tryConnect() {
   showMessage("Connecting", adapterName.length() ? adapterName : macToString(adapterMac), "BLE...");
   connectTries++;
@@ -1896,6 +1927,7 @@ static void tryConnect() {
     enterInit();
   } else {
     dbgLogf("BLE connect failed (try %d, %d in a row)", connectTries, connectFails + 1);
+    if (connectFails == 0) refreshAdapterAddress();  // once per fail streak, before we give up
     if (++connectFails >= 3) {  // adapter out of reach: probably in the house
       enterHome();
       return;
