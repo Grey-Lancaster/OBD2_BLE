@@ -34,7 +34,7 @@
 #include "dtc_text.h"
 
 #define FW_VERSION "0.1.0"
-#define HOSTNAME "cyd-obd2-ble"  // http://cyd-obd2-ble.local in home mode
+#define DEFAULT_HOSTNAME "obd2"  // http://obd2.local in home mode; configurable on the web page
 
 // 2.8" CYD resistive touch (XPT2046 on its own pins, bit-banged)
 #define XPT2046_IRQ 36
@@ -68,6 +68,7 @@ static const int TAB_H = 28;
 TFT_eSPI tft;
 ELM327 elm;
 Preferences prefs;
+static String hostName;  // mDNS/home-mode hostname, loaded from NVS ("host"), default DEFAULT_HOSTNAME
 
 // ------------------------------------------------------------------ state
 enum AppState { ST_PICK, ST_CONNECT, ST_INIT, ST_RUN, ST_HOME };
@@ -1965,7 +1966,8 @@ static void tryInit() {
 // When the adapter can't be reached (the CYD was brought into the house) or WIFI is
 // tapped: Bluetooth is shut down for good (memory handed to WiFi), WiFi joins a saved
 // network or shows the TouchWifiProvisioner picker, and a web page at
-// http://cyd-obd2.local shows the saved code history. /update takes firmware over WiFi.
+// http://<hostname>.local (default obd2.local, configurable there) shows the saved code
+// history. /update takes firmware over WiFi.
 // Going back to truck mode = restart (TRUCK MODE button, or just power it in the truck).
 static WebServer web(80);
 static bool homeLvReady = false;
@@ -2171,6 +2173,12 @@ static void handleRoot() {
     }
     h += F("</div>");
   }
+  h += F("<div class='card'><h2>Network</h2><form method='post' action='/hostname'>"
+         "<label>mDNS name: <input type='text' name='host' maxlength='32' value='");
+  h += hostName;
+  h += F("'> <span class='mu'>.local</span></label><br>"
+         "<p class='mu' style='margin:6px 0 0'>Letters, numbers, hyphens. Only matters if more than one of these is on the network at once.</p>"
+         "<button type='submit' style='margin-top:10px;padding:6px 16px'>Save</button></form></div>");
   h += F("<div class='card'><h2>Display</h2><form method='post' action='/settings'>"
          "<label><input type='checkbox' name='inv' value='1'");
   if (invertColours) h += F(" checked");
@@ -2238,6 +2246,27 @@ static void handleSettings() {
   web.send(303);
 }
 
+static void handleHostname() {
+  String h = web.arg("host");
+  h.trim();
+  h.toLowerCase();
+  String clean;
+  for (size_t i = 0; i < h.length(); i++) {
+    char c = h[i];
+    if (isalnum((unsigned char)c) || c == '-') clean += c;
+  }
+  if (clean.length() == 0) clean = DEFAULT_HOSTNAME;
+  if (clean.length() > 32) clean = clean.substring(0, 32);
+  if (clean != hostName) {
+    hostName = clean;
+    prefs.putString("host", hostName);
+    MDNS.end();
+    if (MDNS.begin(hostName.c_str())) MDNS.addService("http", "tcp", 80);
+  }
+  web.sendHeader("Location", "/");
+  web.send(303);
+}
+
 static void handleJson() {
   String j = "[";
   for (int i = 0; i < histCount; i++) {
@@ -2279,7 +2308,7 @@ static void drawHome() {
     drawFit(String("WiFi: ") + WiFi.SSID(), 8, y, 2, W - 16);
     y += 20;
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString("http://" HOSTNAME ".local", 8, y, 4);
+    tft.drawString(String("http://") + hostName + ".local", 8, y, 4);
     y += 28;
     tft.setTextColor(C_LABEL, C_BG);
     tft.drawString(String("or http://") + WiFi.localIP().toString(), 8, y, 2);
@@ -2309,10 +2338,11 @@ static void drawHome() {
 }
 
 static void homeStartServices() {
-  if (MDNS.begin(HOSTNAME)) MDNS.addService("http", "tcp", 80);
+  if (MDNS.begin(hostName.c_str())) MDNS.addService("http", "tcp", 80);
   web.on("/", handleRoot);
   web.on("/api/history", handleJson);
   web.on("/settings", HTTP_POST, handleSettings);
+  web.on("/hostname", HTTP_POST, handleHostname);
   web.on("/drivedate", HTTP_POST, handleDriveDate);
   ElegantOTA.begin(&web);
   ElegantOTA.onStart([]() {
@@ -2330,7 +2360,7 @@ static void homeStartServices() {
   });
   web.begin();
   homeServicesUp = true;
-  Serial.println("Home mode: web page at http://" HOSTNAME ".local");
+  Serial.println("Home mode: web page at http://" + hostName + ".local");
 }
 
 static void enterHome() {
@@ -2364,7 +2394,7 @@ static void enterHome() {
     homeWifiUp = false;
     if (!homePickerOpen && !homeOtaRunning) drawHome();
   });
-  TouchWifiProvisioner::begin(lv_scr_act(), HOSTNAME, [](const String &ip) {
+  TouchWifiProvisioner::begin(lv_scr_act(), hostName.c_str(), [](const String &ip) {
     homeWifiUp = true;
     homePickerOpen = false;
     Serial.println("Home mode: WiFi up, " + ip);
@@ -2513,6 +2543,8 @@ void setup() {
   prefs.remove("dim");  // old night-brightness setting (removed in 0.5.6)
   invertColours = prefs.getBool("inv", false);
   flipped = prefs.getBool("flip", false);
+  hostName = prefs.getString("host", DEFAULT_HOSTNAME);
+  if (hostName.length() == 0) hostName = DEFAULT_HOSTNAME;
   applyDisplay();
   setBacklight();
   histLoad();
