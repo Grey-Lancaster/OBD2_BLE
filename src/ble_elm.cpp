@@ -1,4 +1,5 @@
 #include "ble_elm.h"
+#include "dbglog.h"
 
 BleElmStream bleStream;
 
@@ -77,8 +78,8 @@ class ScanCB : public NimBLEAdvertisedDeviceCallbacks {
     if (sscanf(addr.c_str(), "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) == 6)
       for (int i = 0; i < 6; i++) mac[i] = (uint8_t)m[i];
     uint8_t addrType = d->getAddress().getType();
-    Serial.printf("BLE scan: %s %s type=%u rssi %d\n", name.length() ? name.c_str() : "(no name)",
-                  addr.c_str(), addrType, d->getRSSI());
+    dbgLogf("BLE scan: %s %s type=%u rssi %d", name.length() ? name.c_str() : "(no name)",
+            addr.c_str(), addrType, d->getRSSI());
     gFoundCb(name.c_str(), mac, addrType, d->getRSSI());
   }
 };
@@ -138,7 +139,7 @@ static void notifyThunk(NimBLERemoteCharacteristic *c, uint8_t *data, size_t len
 }
 
 class ClientCB : public NimBLEClientCallbacks {
-  void onDisconnect(NimBLEClient *c) override { Serial.println("BLE: adapter disconnected"); }
+  void onDisconnect(NimBLEClient *c) override { dbgLogf("BLE: adapter disconnected"); }
 };
 static ClientCB gClientCb;
 
@@ -150,62 +151,62 @@ bool bleConnect(const uint8_t mac[6], uint8_t addrType) {
   memcpy(macCopy, mac, 6);
   NimBLEAddress addr(macCopy, addrType);  // addrType matters: wrong type = connect() silently never finds the peer
 
-  Serial.printf("BLE: connecting to %s (addr type %u)...\n", s, addrType);
+  dbgLogf("BLE: connecting to %s (addr type %u)...", s, addrType);
   gClient = NimBLEDevice::createClient();
   gClient->setClientCallbacks(&gClientCb, false);
   gClient->setConnectTimeout(8);
   if (!gClient->connect(addr)) {
     int rc = gClient->getLastError();
-    Serial.printf("BLE: connect failed, rc=%d (%s)\n", rc, rcName(rc));
+    dbgLogf("BLE: connect failed, rc=%d (%s)", rc, rcName(rc));
     NimBLEDevice::deleteClient(gClient);
     gClient = nullptr;
     return false;
   }
-  Serial.printf("BLE: connected, MTU=%u\n", gClient->getMTU());
+  dbgLogf("BLE: connected, MTU=%u", gClient->getMTU());
 
   NimBLERemoteCharacteristic *rx = nullptr, *tx = nullptr;
   for (auto &p : kProfiles) {
     NimBLERemoteService *svc = gClient->getService(p.svc);
-    Serial.printf("BLE: profile %s (service %s): %s\n", p.label, p.svc, svc ? "service found" : "no such service");
+    dbgLogf("BLE: profile %s (service %s): %s", p.label, p.svc, svc ? "service found" : "no such service");
     if (!svc) continue;
     NimBLERemoteCharacteristic *n = svc->getCharacteristic(p.notify);
     NimBLERemoteCharacteristic *w = svc->getCharacteristic(p.write);
-    Serial.printf("  notify %s: %s%s  write %s: %s%s\n", p.notify, n ? "found" : "missing",
-                  n && (n->canNotify() || n->canIndicate()) ? ", notifiable" : (n ? ", NOT notifiable" : ""),
-                  p.write, w ? "found" : "missing",
-                  w && (w->canWrite() || w->canWriteNoResponse()) ? ", writable" : (w ? ", NOT writable" : ""));
+    dbgLogf("  notify %s: %s%s  write %s: %s%s", p.notify, n ? "found" : "missing",
+            n && (n->canNotify() || n->canIndicate()) ? ", notifiable" : (n ? ", NOT notifiable" : ""),
+            p.write, w ? "found" : "missing",
+            w && (w->canWrite() || w->canWriteNoResponse()) ? ", writable" : (w ? ", NOT writable" : ""));
     if (n && w && (n->canNotify() || n->canIndicate()) && (w->canWrite() || w->canWriteNoResponse())) {
       rx = n;
       tx = w;
-      Serial.printf("BLE: using %s profile (service %s)\n", p.label, p.svc);
+      dbgLogf("BLE: using %s profile (service %s)", p.label, p.svc);
       break;
     }
   }
   if (!rx || !tx) {
-    Serial.println("BLE: no known profile matched, probing all services...");
+    dbgLogf("BLE: no known profile matched, probing all services...");
     auto *services = gClient->getServices(true);
-    Serial.printf("BLE: adapter exposes %u service(s)\n", (unsigned)services->size());
+    dbgLogf("BLE: adapter exposes %u service(s)", (unsigned)services->size());
     for (auto *svc : *services) {
       auto *chars = svc->getCharacteristics(true);
-      Serial.printf("  service %s: %u characteristic(s)\n", svc->getUUID().toString().c_str(), (unsigned)chars->size());
+      dbgLogf("  service %s: %u characteristic(s)", svc->getUUID().toString().c_str(), (unsigned)chars->size());
       for (auto *ch : *chars) {
-        Serial.printf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d\n",
-                      ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
-                      ch->canWriteNoResponse(), ch->canRead());
+        dbgLogf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d",
+                ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
+                ch->canWriteNoResponse(), ch->canRead());
         if (!rx && (ch->canNotify() || ch->canIndicate())) rx = ch;
         if (!tx && (ch->canWrite() || ch->canWriteNoResponse())) tx = ch;
       }
     }
     if (rx && tx)
-      Serial.printf("BLE: probed, using notify=%s write=%s\n", rx->getUUID().toString().c_str(), tx->getUUID().toString().c_str());
+      dbgLogf("BLE: probed, using notify=%s write=%s", rx->getUUID().toString().c_str(), tx->getUUID().toString().c_str());
   }
   if (!rx || !tx) {
-    Serial.println("BLE: could not find usable notify+write characteristics");
+    dbgLogf("BLE: could not find usable notify+write characteristics");
     gClient->disconnect();
     return false;
   }
   if (!rx->subscribe(rx->canNotify(), notifyThunk)) {
-    Serial.println("BLE: subscribe failed");
+    dbgLogf("BLE: subscribe failed");
     gClient->disconnect();
     return false;
   }

@@ -23,6 +23,7 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
 #include "ble_elm.h"
+#include "dbglog.h"
 #include <ELMduino.h>
 #include <Preferences.h>
 #include <WiFi.h>
@@ -1836,7 +1837,7 @@ static void onBleDeviceFound(const char *name, const uint8_t mac[6], uint8_t add
   f.name = String(name);
   memcpy(f.mac, mac, 6);
   f.addrType = addrType;
-  Serial.printf("Found %s %s type=%u rssi %d\n", f.name.c_str(), macToString(f.mac).c_str(), addrType, rssi);
+  dbgLogf("Found %s %s type=%u rssi %d", f.name.c_str(), macToString(f.mac).c_str(), addrType, rssi);
   foundCount++;
 }
 
@@ -1889,12 +1890,12 @@ static void tryConnect() {
   connectTries++;
   bool ok = bleConnect(adapterMac, adapterAddrType);
   if (ok) {
-    Serial.println("BLE connected");
+    dbgLogf("BLE connected");
     connectTries = 0;
     connectFails = 0;
     enterInit();
   } else {
-    Serial.printf("BLE connect failed (try %d, %d in a row)\n", connectTries, connectFails + 1);
+    dbgLogf("BLE connect failed (try %d, %d in a row)", connectTries, connectFails + 1);
     if (++connectFails >= 3) {  // adapter out of reach: probably in the house
       enterHome();
       return;
@@ -1938,7 +1939,7 @@ static void tryInit() {
   showMessage("Talking to the vehicle", "Finding the OBD protocol...", "(can take up to 30 s the first time)");
   // payload of 256 chars: room for multi-line trouble code replies
   if (!elm.begin(bleStream, false, 4000, '0', 256)) {
-    Serial.println("ELM init failed");
+    dbgLogf("ELM init failed");
     showConnectProblem("No answer from vehicle", "Adapter is connected. Turn the key ON", "(engine running is best). Retrying...");
     nextAttempt = millis() + 6000;
     return;
@@ -1948,7 +1949,7 @@ static void tryInit() {
   char pc = dpn.length() ? dpn[dpn.length() - 1] : '?';
   isCan = pc >= '6' && pc <= '9';
   protoText = String(protocolName(pc));
-  Serial.printf("ELM %s, protocol %s (%s)\n", elmVersion.c_str(), dpn.c_str(), protoText.c_str());
+  dbgLogf("ELM %s, protocol %s (%s)", elmVersion.c_str(), dpn.c_str(), protoText.c_str());
   showMessage("Talking to the vehicle", "Reading the VIN...", protoText);
   detectVehicle(pc);
   showMessage("Talking to the vehicle", "Checking what it reports...", profile->name);
@@ -2138,7 +2139,8 @@ static void handleRoot() {
          "th{color:var(--mu);font-weight:600}.code{font-weight:700;white-space:nowrap}.st{color:var(--bad)}.pe{color:var(--warn)}.cl{color:var(--mu)}"
          "a{color:var(--ac)}.ff{font-size:.88rem;color:var(--mu)}.dd{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dd select,.dd input,.dd button{font:inherit;padding:5px 8px;border:1px solid var(--ed);border-radius:6px;background:var(--bg);color:var(--tx)}.dd button{background:var(--ac);color:#fff;border-color:var(--ac);cursor:pointer}</style></head><body><main>");
   h += F("<h1>CYD-OBD-BLE</h1><p class='mu'>Saved trouble code history. Firmware v" FW_VERSION " &middot; <a href='/update'>Firmware update</a> &middot; <a href='/api/history'>JSON</a>"
-         " &middot; <a href='/share'>Share screen</a> &middot; <a href='/screen.bmp'>Raw screen mirror</a></p>");
+         " &middot; <a href='/share'>Share screen</a> &middot; <a href='/screen.bmp'>Raw screen mirror</a>"
+         " &middot; <a href='/blelog'>BLE log</a></p>");
 
   String tags[8];
   int nv = histVehicles(tags, 8);
@@ -2367,6 +2369,12 @@ static void handleShare() {
   web.send(200, "text/html", html);
 }
 
+// The flash-backed BLE connect log (see dbglog.cpp): readable over WiFi without needing a
+// PC on Serial, e.g. after a test drive where the board wasn't plugged into anything.
+static void handleBleLog() {
+  web.send(200, "text/plain", dbgLogAll());
+}
+
 static void handleJson() {
   String j = "[";
   for (int i = 0; i < histCount; i++) {
@@ -2446,6 +2454,7 @@ static void homeStartServices() {
   web.on("/drivedate", HTTP_POST, handleDriveDate);
   web.on("/screen.bmp", HTTP_GET, handleScreenBmp);
   web.on("/share", HTTP_GET, handleShare);
+  web.on("/blelog", HTTP_GET, handleBleLog);
   ElegantOTA.begin(&web);
   ElegantOTA.onStart([]() {
     homeOtaRunning = true;
@@ -2621,6 +2630,7 @@ static void handleTap(int x, int y) {
 void setup() {
   Serial.begin(115200);
   Serial.println("\nCYD-OBD-BLE v" FW_VERSION);
+  dbgLogInit();  // prints/persists the BLE connect log across a reboot with no PC attached
 
   for (int p : {LED_R, LED_G, LED_B}) {
     pinMode(p, OUTPUT);
