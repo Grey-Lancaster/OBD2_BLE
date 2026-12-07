@@ -63,8 +63,20 @@
 #define C_WARN 0xFE60    // amber
 #define C_BAD 0xF800
 
+// Native resolution per panel: 320x240 on the 2.8"/3.5" boards, full 480x320 on the
+// Freenove 4.0" (used to be a 320x240 layout letterboxed in the middle of that screen).
+#ifdef BOARD_CYD40
+static const int W = 480, H = 320;
+#else
 static const int W = 320, H = 240;
-static const int TAB_H = 28;
+#endif
+// Scales a coordinate/size from the original 320x240 design to the actual screen: identity
+// on every board except cyd40, so this is the only thing that needed to change to make
+// every screen use the 4.0" panel's full native area instead of a centred letterboxed one.
+#define SX(v) ((int)((long)(v) * W / 320))
+#define SY(v) ((int)((long)(v) * H / 240))
+
+static const int TAB_H = SY(28);
 
 TFT_eSPI tft;
 ELM327 elm;
@@ -127,8 +139,8 @@ static bool hit(const Btn &b, int x, int y) {
 }
 
 static void drawButton(const Btn &b, const char *label, uint16_t color) {
-  tft.fillRoundRect(b.x, b.y, b.w, b.h, 6, C_PANEL);
-  tft.drawRoundRect(b.x, b.y, b.w, b.h, 6, color);
+  tft.fillRoundRect(b.x, b.y, b.w, b.h, SX(6), C_PANEL);
+  tft.drawRoundRect(b.x, b.y, b.w, b.h, SX(6), color);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(color, C_PANEL);
   tft.drawString(label, b.x + b.w / 2, b.y + b.h / 2, 2);
@@ -139,10 +151,10 @@ static void showMessage(const char *title, const String &l1 = "", const String &
   tft.fillScreen(C_BG);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(color, C_BG);
-  tft.drawString(title, W / 2, 70, 4);
+  tft.drawString(title, W / 2, SY(70), 4);
   tft.setTextColor(C_TEXT, C_BG);
-  if (l1.length()) tft.drawString(l1, W / 2, 112, 2);
-  if (l2.length()) tft.drawString(l2, W / 2, 134, 2);
+  if (l1.length()) tft.drawString(l1, W / 2, SY(112), 2);
+  if (l2.length()) tft.drawString(l2, W / 2, SY(134), 2);
 }
 
 // Always full brightness (a tap-to-dim night mode was too easy to trigger by accident in the car).
@@ -161,8 +173,9 @@ static void applyDisplay() {
   tft.setRotation(flipped ? 3 : 1);  // landscape: 1 = USB on the right, 3 = turned 180 degrees
   tft.invertDisplay(invBase != invertColours);
   tft.fillScreen(C_BG);
-  // Bigger panels (4.0"): draw the 320x240 layout centred. All drawing and the touch
-  // calibration use viewport coordinates, so nothing else needs to know.
+  // W/H match the physical panel exactly on every board now (480x320 native on cyd40, not
+  // a centred 320x240 letterboxed inside it), so this is normally a no-op; kept as a safety
+  // net in case a future board's W/H ever end up smaller than its physical panel.
   if (tft.width() > W || tft.height() > H) tft.setViewport((tft.width() - W) / 2, (tft.height() - H) / 2, W, H);
 }
 
@@ -318,9 +331,9 @@ static bool fitAffine(const double *rx, const double *ry, const double *sx, cons
 }
 
 static void calibrateTouch() {
-  const int inset = 30;
-  const int tx[5] = {inset, W - inset, W - inset, inset, W / 2};
-  const int ty[5] = {inset, inset, H - inset, H - inset, H / 2};
+  const int insetX = SX(30), insetY = SY(30);
+  const int tx[5] = {insetX, W - insetX, W - insetX, insetX, W / 2};
+  const int ty[5] = {insetY, insetY, H - insetY, H - insetY, H / 2};
   double rx[5], ry[5], sx[5], sy[5];
   float fit[6];
   double rms = 0;
@@ -332,12 +345,12 @@ static void calibrateTouch() {
   for (int attempt = 0; attempt < 3 && !ok; attempt++) {
     for (int i = 0; i < 5; i++) {
       tft.fillScreen(C_BG);
-      tft.drawFastHLine(tx[i] - 14, ty[i], 29, TFT_WHITE);
-      tft.drawFastVLine(tx[i], ty[i] - 14, 29, TFT_WHITE);
-      tft.drawCircle(tx[i], ty[i], 8, C_GOOD);
+      tft.drawFastHLine(tx[i] - SX(14), ty[i], SX(29), TFT_WHITE);
+      tft.drawFastVLine(tx[i], ty[i] - SY(14), SY(29), TFT_WHITE);
+      tft.drawCircle(tx[i], ty[i], SX(8), C_GOOD);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(C_WARN, C_BG);
-      tft.drawString(String("Touch the crosshair ") + (i + 1) + "/5", W / 2, i == 4 ? H / 2 + 36 : H / 2, 2);
+      tft.drawString(String("Touch the crosshair ") + (i + 1) + "/5", W / 2, i == 4 ? H / 2 + SY(36) : H / 2, 2);
       while (rawTouched(p)) delay(10);
       delay(250);
       while (!rawTouched(p)) delay(10);
@@ -624,7 +637,7 @@ static void finishPending() {
 
 // ------------------------------------------------------------------ tab bar
 static const int N_TABS = 4;
-static const Btn TABS[N_TABS] = {{0, 0, 72, TAB_H}, {72, 0, 72, TAB_H}, {144, 0, 72, TAB_H}, {216, 0, 72, TAB_H}};
+static const Btn TABS[N_TABS] = {{SX(0), 0, SX(72), TAB_H}, {SX(72), 0, SX(72), TAB_H}, {SX(144), 0, SX(72), TAB_H}, {SX(216), 0, SX(72), TAB_H}};
 static const char *TAB_NAMES[N_TABS] = {"GAUGES", "MORE", "CODES", "LINK"};
 
 static void drawTabs() {
@@ -654,7 +667,7 @@ static void drawStatusDot(bool force = false) {
   uint16_t c = linkColor();
   if (!force && c == shown) return;
   shown = c;
-  tft.fillCircle(304, TAB_H / 2 - 1, 8, c);
+  tft.fillCircle(SX(304), TAB_H / 2 - 1, SX(8), c);
 }
 
 // ------------------------------------------------------------------ gauges page
@@ -662,27 +675,27 @@ struct Tile {
   int x, y;
   const char *label;
 };
-static const int TILE_W = 100, TILE_H = 52;
+static const int TILE_W = SX(100), TILE_H = SY(52);
 static const Tile TILES[6] = {
-  {4, 124, "Coolant (F)"}, {110, 124, "Intake air (F)"}, {216, 124, "Battery (V)"},
-  {4, 180, "Load (%)"},    {110, 180, "Throttle (%)"},   {216, 180, "Trim S/L (%)"},
+  {SX(4), SY(124), "Coolant (F)"}, {SX(110), SY(124), "Intake air (F)"}, {SX(216), SY(124), "Battery (V)"},
+  {SX(4), SY(180), "Load (%)"},    {SX(110), SY(180), "Throttle (%)"},   {SX(216), SY(180), "Trim S/L (%)"},
 };
 
-static const Tile BOOST_TILE = {216, 180, "Boost (psi)"};  // replaces fuel trims on diesels
+static const Tile BOOST_TILE = {SX(216), SY(180), "Boost (psi)"};  // replaces fuel trims on diesels
 
 static void drawTileFrame(const Tile &t) {
-  tft.fillRoundRect(t.x, t.y, TILE_W, TILE_H, 6, C_PANEL);
+  tft.fillRoundRect(t.x, t.y, TILE_W, TILE_H, SX(6), C_PANEL);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_LABEL, C_PANEL);
-  tft.drawString(t.label, t.x + 6, t.y + 4, 2);
+  tft.drawString(t.label, t.x + SX(6), t.y + SY(4), 2);
 }
 
 static void drawGaugesStatic() {
   tft.fillRect(0, TAB_H, W, H - TAB_H, C_BG);
   tft.setTextDatum(TR_DATUM);
   tft.setTextColor(C_LABEL, C_BG);
-  tft.drawString("RPM", 168, 84, 2);
-  tft.drawString("MPH", 312, 84, 2);
+  tft.drawString("RPM", SX(168), SY(84), 2);
+  tft.drawString("MPH", SX(312), SY(84), 2);
   for (int i = 0; i < 6; i++) drawTileFrame(i == 5 && isDiesel ? BOOST_TILE : TILES[i]);
   for (Pid &p : pids) p.dirty = true;
 }
@@ -694,16 +707,16 @@ static void drawBigNumber(const Pid &p, int rightX, int maxW, int rounding) {
     long v = lroundf(p.value / rounding) * rounding;
     if (v < 0) v = 0;
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString(String(v), rightX, 34, 7);
+    tft.drawString(String(v), rightX, SY(34), 7);
   } else {
     tft.setTextColor(C_EDGE, C_BG);
-    tft.drawString("--", rightX, 34, 7);
+    tft.drawString("--", rightX, SY(34), 7);
   }
   tft.setTextPadding(0);
 }
 
 static void drawRpmBar() {
-  const int x = 8, y = 104, w = 304, h = 12;
+  const int x = SX(8), y = SY(104), w = SX(304), h = SY(12);
   const int maxRpm = isDiesel ? 4000 : 6000;  // diesels redline around 3000-3500
   float v = pids[P_RPM].valid ? pids[P_RPM].value : 0;
   int fill = constrain((int)(v / maxRpm * w), 0, w);
@@ -715,10 +728,10 @@ static void drawRpmBar() {
 }
 
 static void drawTileValue(const Tile &t, const String &text, uint16_t color) {
-  tft.fillRect(t.x + 4, t.y + 22, TILE_W - 8, TILE_H - 26, C_PANEL);
+  tft.fillRect(t.x + SX(4), t.y + SY(22), TILE_W - SX(8), TILE_H - SY(26), C_PANEL);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(color, C_PANEL);
-  tft.drawString(text, t.x + TILE_W / 2, t.y + 35, 4);
+  tft.drawString(text, t.x + TILE_W / 2, t.y + SY(35), 4);
 }
 
 static void drawSimpleTile(const Tile &tile, PidId id, int decimals, uint16_t color) {
@@ -746,12 +759,12 @@ static void drawTrimTile(const Tile &tile, PidId sid, PidId lid) {
 
 static void updateGauges() {
   if (pids[P_RPM].dirty) {
-    drawBigNumber(pids[P_RPM], 168, 160, 10);
+    drawBigNumber(pids[P_RPM], SX(168), SX(160), 10);
     drawRpmBar();
     pids[P_RPM].dirty = false;
   }
   if (pids[P_SPD].dirty) {
-    drawBigNumber(pids[P_SPD], 312, 136, 1);
+    drawBigNumber(pids[P_SPD], SX(312), SX(136), 1);
     pids[P_SPD].dirty = false;
   }
   if (pids[P_ECT].dirty) {
@@ -794,8 +807,8 @@ static void updateGauges() {
 
 // ------------------------------------------------------------------ MORE page
 static const Tile MORE_TILES[6] = {
-  {4, 40, "B2 trim S/L (%)"}, {110, 40, "Trans (F)"},     {216, 40, "Timing (deg)"},
-  {4, 100, "MAF (g/s)"},      {110, 100, "Manifold kPa"}, {216, 100, "Fuel level %"},
+  {SX(4), SY(40), "B2 trim S/L (%)"}, {SX(110), SY(40), "Trans (F)"},     {SX(216), SY(40), "Timing (deg)"},
+  {SX(4), SY(100), "MAF (g/s)"},      {SX(110), SY(100), "Manifold kPa"}, {SX(216), SY(100), "Fuel level %"},
 };
 
 static void drawMoreStatic() {
@@ -803,13 +816,13 @@ static void drawMoreStatic() {
   for (const Tile &t : MORE_TILES) drawTileFrame(t);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_LABEL, C_BG);
-  int y = 164;
-  tft.drawString(String(profile->name) + (vinYear ? String(" ") + vinYear : String("")) + " (by " + detectedBy + ")", 8, y, 2);
+  int y = SY(164);
+  tft.drawString(String(profile->name) + (vinYear ? String(" ") + vinYear : String("")) + " (by " + detectedBy + ")", SX(8), y, 2);
   tft.setTextColor(C_EDGE, C_BG);
-  if (isDiesel) tft.drawString("Diesel: no fuel trims. Boost is on GAUGES.", 8, y + 20, 2);
-  else if (profile->banks < 2) tft.drawString("Inline engine: no bank 2.", 8, y + 20, 2);
-  if (profile->gmTransTemp) tft.drawString("Trans temp is GM-specific (experimental).", 8, y + 40, 2);
-  else tft.drawString("Trans temp: GM CAN trucks only.", 8, y + 40, 2);
+  if (isDiesel) tft.drawString("Diesel: no fuel trims. Boost is on GAUGES.", SX(8), y + SY(20), 2);
+  else if (profile->banks < 2) tft.drawString("Inline engine: no bank 2.", SX(8), y + SY(20), 2);
+  if (profile->gmTransTemp) tft.drawString("Trans temp is GM-specific (experimental).", SX(8), y + SY(40), 2);
+  else tft.drawString("Trans temp: GM CAN trucks only.", SX(8), y + SY(40), 2);
   for (Pid &p : pids) p.dirty = true;
 }
 
@@ -865,16 +878,16 @@ static char detailCode[6];
 static int histPage = 0;
 
 // Tappable code rows of the list currently on screen
-static const int ROW_H = 21;
+static const int ROW_H = SY(21);
 static const int MAX_ROWS = 8;
 static char rowCode[MAX_ROWS][6];
 static int rowTop[MAX_ROWS];
 static int rowCount = 0;
 
 // Three buttons along the bottom (CODES and LINK pages), and the two-button confirm row
-static const Btn B3[3] = {{4, 200, 100, 36}, {110, 200, 100, 36}, {216, 200, 100, 36}};
-static const Btn BTN_CANCEL = {4, 200, 152, 36};
-static const Btn BTN_CONFIRM = {164, 200, 152, 36};
+static const Btn B3[3] = {{SX(4), SY(200), SX(100), SY(36)}, {SX(110), SY(200), SX(100), SY(36)}, {SX(216), SY(200), SX(100), SY(36)}};
+static const Btn BTN_CANCEL = {SX(4), SY(200), SX(152), SY(36)};
+static const Btn BTN_CONFIRM = {SX(164), SY(200), SX(152), SY(36)};
 
 // ------------------------------------------------------------------ saved code history
 // Kept in NVS (survives power-off). One entry per vehicle + code. There is no clock, so
@@ -1321,7 +1334,7 @@ static void readCodes(bool show = true) {
     tft.fillRect(0, TAB_H, W, H - TAB_H, C_BG);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(C_ACCENT, C_BG);
-    tft.drawString("Reading codes...", W / 2, 110, 4);
+    tft.drawString("Reading codes...", W / 2, SY(110), 4);
   }
   finishPending();
 
@@ -1393,7 +1406,7 @@ static void clearCodes() {
   tft.fillRect(0, TAB_H, W, H - TAB_H, C_BG);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(C_ACCENT, C_BG);
-  tft.drawString("Clearing codes...", W / 2, 110, 4);
+  tft.drawString("Clearing codes...", W / 2, SY(110), 4);
   finishPending();
   bool ok = elm.resetDTC();
   codesView = CV_CURRENT;
@@ -1461,59 +1474,59 @@ static void addRow(const char *code, int y) {
 static void drawCodeRow(const char *code, uint16_t codeColor, String desc, const String &right, int y) {
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(codeColor, C_BG);
-  tft.drawString(code, 8, y, 2);
-  int rightW = right.length() ? tft.textWidth(right, 2) + 8 : 0;
+  tft.drawString(code, SX(8), y, 2);
+  int rightW = right.length() ? tft.textWidth(right, 2) + SX(8) : 0;
   tft.setTextColor(C_TEXT, C_BG);
-  drawFit(desc, 62, y, 2, W - 70 - rightW);
+  drawFit(desc, SX(62), y, 2, W - SX(70) - rightW);
   if (rightW) {
     tft.setTextDatum(TR_DATUM);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString(right, W - 8, y, 2);
+    tft.drawString(right, W - SX(8), y, 2);
   }
-  tft.drawFastHLine(8, y + ROW_H - 3, W - 16, C_PANEL);
+  tft.drawFastHLine(SX(8), y + ROW_H - SY(3), W - SX(16), C_PANEL);
   addRow(code, y);
 }
 
 static void drawCodesCurrent() {
-  int y = TAB_H + 6;
+  int y = TAB_H + SY(6);
   tft.setTextDatum(TL_DATUM);
   if (!codesRead) {
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString("Tap READ to check the vehicle", 8, y + 40, 2);
-    tft.drawString("for trouble codes.", 8, y + 58, 2);
+    tft.drawString("Tap READ to check the vehicle", SX(8), y + SY(40), 2);
+    tft.drawString("for trouble codes.", SX(8), y + SY(58), 2);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString("Key ON (engine running or not).", 8, y + 90, 2);
+    tft.drawString("Key ON (engine running or not).", SX(8), y + SY(90), 2);
   } else {
     if (milState >= 0) {
       tft.setTextColor(milState ? C_BAD : C_GOOD, C_BG);
-      tft.drawString(milState ? "Check engine light: ON" : "Check engine light: OFF", 8, y, 2);
+      tft.drawString(milState ? "Check engine light: ON" : "Check engine light: OFF", SX(8), y, 2);
     } else {
       tft.setTextColor(C_LABEL, C_BG);
-      tft.drawString("Check engine light: unknown", 8, y, 2);
+      tft.drawString("Check engine light: unknown", SX(8), y, 2);
     }
     tft.setTextDatum(TR_DATUM);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString(String(dtcCount) + (dtcCount == 1 ? " code" : " codes"), W - 8, y, 2);
+    tft.drawString(String(dtcCount) + (dtcCount == 1 ? " code" : " codes"), W - SX(8), y, 2);
     tft.setTextDatum(TL_DATUM);
-    y += 22;
+    y += SY(22);
     if (codesNote.length()) {
       tft.setTextColor(codesError ? C_WARN : C_GOOD, C_BG);
-      drawFit(codesNote, 8, y, 2, W - 16);
-      y += 20;
+      drawFit(codesNote, SX(8), y, 2, W - SX(16));
+      y += SY(20);
     }
     if (dtcCount == 0 && !codesError) {
       tft.setTextColor(C_GOOD, C_BG);
-      tft.drawString("No trouble codes", W / 2 - tft.textWidth("No trouble codes", 4) / 2, y + 20, 4);
+      tft.drawString("No trouble codes", W / 2 - tft.textWidth("No trouble codes", 4) / 2, y + SY(20), 4);
     } else if (dtcCount) {
       tft.setTextColor(C_EDGE, C_BG);
-      tft.drawString("Tap a code for details", 8, y, 1);
-      y += 12;
+      tft.drawString("Tap a code for details", SX(8), y, 1);
+      y += SY(12);
     }
-    int maxRows = min(MAX_ROWS, (B3[0].y - 2 - y) / ROW_H);
+    int maxRows = min(MAX_ROWS, (B3[0].y - SY(2) - y) / ROW_H);
     for (int i = 0; i < dtcCount && i < maxRows; i++) {
       if (i == maxRows - 1 && dtcCount > maxRows) {
         tft.setTextColor(C_LABEL, C_BG);
-        tft.drawString(String("+") + (dtcCount - i) + " more: see HISTORY", 8, y, 2);
+        tft.drawString(String("+") + (dtcCount - i) + " more: see HISTORY", SX(8), y, 2);
         break;
       }
       HistEntry *e = histFind(dtcs[i].code);
@@ -1536,22 +1549,22 @@ static void drawCodesHistory() {
   int pages = max(1, (n + HIST_ROWS - 1) / HIST_ROWS);
   if (histPage >= pages) histPage = 0;
 
-  int y = TAB_H + 6;
+  int y = TAB_H + SY(6);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_ACCENT, C_BG);
   String title = String("History: ") + (vinYear ? String(vinYear) + " " : String("")) + profile->name;
-  drawFit(title, 8, y, 2, 200);
+  drawFit(title, SX(8), y, 2, SX(200));
   tft.setTextDatum(TR_DATUM);
   tft.setTextColor(C_LABEL, C_BG);
-  tft.drawString(String("drive ") + currentDrive + (pages > 1 ? String("  ") + (histPage + 1) + "/" + pages : String("")), W - 8, y, 2);
-  y += 22;
+  tft.drawString(String("drive ") + currentDrive + (pages > 1 ? String("  ") + (histPage + 1) + "/" + pages : String("")), W - SX(8), y, 2);
+  y += SY(22);
   tft.setTextDatum(TL_DATUM);
   if (n == 0) {
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString("No codes recorded yet.", 8, y + 20, 2);
+    tft.drawString("No codes recorded yet.", SX(8), y + SY(20), 2);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString("Codes are saved each time they are read", 8, y + 46, 2);
-    tft.drawString("(automatically after connecting).", 8, y + 64, 2);
+    tft.drawString("Codes are saved each time they are read", SX(8), y + SY(46), 2);
+    tft.drawString("(automatically after connecting).", SX(8), y + SY(64), 2);
   }
   for (int r = 0; r < HIST_ROWS && histPage * HIST_ROWS + r < n; r++) {
     const HistEntry &e = hist[idx[histPage * HIST_ROWS + r]];
@@ -1573,46 +1586,46 @@ static void drawCodeDetail() {
   bool now = codeIsCurrent(code, &pend);
   HistEntry *e = histFind(code);
 
-  int y = TAB_H + 4;
+  int y = TAB_H + SY(4);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(now ? (pend ? C_WARN : C_BAD) : C_LABEL, C_BG);
-  tft.drawString(code, 8, y, 4);
+  tft.drawString(code, SX(8), y, 4);
   tft.setTextDatum(TR_DATUM);
   String status = now ? (pend ? "PENDING now" : "STORED now") : (e && (e->flags & HF_CLEARED) ? "Cleared" : e && (e->flags & HF_GONE) ? "Gone" : "Not present now");
-  tft.drawString(status, W - 8, y + 5, 2);
-  y += 28;
+  tft.drawString(status, W - SX(8), y + SY(5), 2);
+  y += SY(28);
 
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_TEXT, C_BG);
-  y = drawWrapped(dtcFullDescription(code), 8, y, W - 16, 2, 16, 3) + 4;
+  y = drawWrapped(dtcFullDescription(code), SX(8), y, W - SX(16), 2, SY(16), 3) + SY(4);
 
   tft.setTextColor(C_LABEL, C_BG);
   if (e) {
     String l1 = String("First seen drive ") + e->firstDrive + ", last drive " + e->lastDrive + " (now " + currentDrive + ")";
-    drawFit(l1, 8, y, 2, W - 16);
-    y += 17;
+    drawFit(l1, SX(8), y, 2, W - SX(16));
+    y += SY(17);
     String l2 = String("Seen on ") + e->drives + (e->drives == 1 ? " drive" : " drives");
     if (e->clearedDrive) l2 += String(", cleared on drive ") + e->clearedDrive;
-    drawFit(l2, 8, y, 2, W - 16);
-    y += 19;
+    drawFit(l2, SX(8), y, 2, W - SX(16));
+    y += SY(19);
   }
 
   if (e && e->ff.valid) {
     const FreezeFrame &f = e->ff;
     tft.setTextColor(C_ACCENT, C_BG);
-    tft.drawString("Freeze frame (when the code set):", 8, y, 2);
-    y += 17;
+    tft.drawString("Freeze frame (when the code set):", SX(8), y, 2);
+    y += SY(17);
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString(String(f.rpm) + " rpm", 8, y, 2);
-    tft.drawString(String(f.mph) + " mph", 112, y, 2);
-    tft.drawString(String("Coolant ") + f.coolF + " F", 200, y, 2);
-    y += 17;
-    tft.drawString(String("Load ") + f.load + "%", 8, y, 2);
-    tft.drawString(String("Trim ") + (f.stft > 0 ? "+" : "") + f.stft + "/" + (f.ltft > 0 ? "+" : "") + f.ltft, 112, y, 2);
-    tft.drawString(String("Intake ") + f.iatF + " F", 200, y, 2);
-  } else if (y < 180) {
+    tft.drawString(String(f.rpm) + " rpm", SX(8), y, 2);
+    tft.drawString(String(f.mph) + " mph", SX(112), y, 2);
+    tft.drawString(String("Coolant ") + f.coolF + " F", SX(200), y, 2);
+    y += SY(17);
+    tft.drawString(String("Load ") + f.load + "%", SX(8), y, 2);
+    tft.drawString(String("Trim ") + (f.stft > 0 ? "+" : "") + f.stft + "/" + (f.ltft > 0 ? "+" : "") + f.ltft, SX(112), y, 2);
+    tft.drawString(String("Intake ") + f.iatF + " F", SX(200), y, 2);
+  } else if (y < SY(180)) {
     tft.setTextColor(C_EDGE, C_BG);
-    tft.drawString("No freeze frame for this code.", 8, y, 2);
+    tft.drawString("No freeze frame for this code.", SX(8), y, 2);
   }
   drawButton(B3[0], "BACK", C_TEXT);
 }
@@ -1620,13 +1633,13 @@ static void drawCodeDetail() {
 static void drawConfirm(const char *title, const char *l1, const char *l2, const char *l3, const char *warn, const char *okLabel) {
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(C_WARN, C_BG);
-  tft.drawString(title, W / 2, 40, 4);
+  tft.drawString(title, W / 2, SY(40), 4);
   tft.setTextColor(C_TEXT, C_BG);
-  tft.drawString(l1, W / 2, 82, 2);
-  tft.drawString(l2, W / 2, 100, 2);
-  tft.drawString(l3, W / 2, 118, 2);
+  tft.drawString(l1, W / 2, SY(82), 2);
+  tft.drawString(l2, W / 2, SY(100), 2);
+  tft.drawString(l3, W / 2, SY(118), 2);
   tft.setTextColor(C_WARN, C_BG);
-  tft.drawString(warn, W / 2, 150, 2);
+  tft.drawString(warn, W / 2, SY(150), 2);
   drawButton(BTN_CANCEL, "CANCEL", C_LABEL);
   drawButton(BTN_CONFIRM, okLabel, C_BAD);
 }
@@ -1716,18 +1729,18 @@ static void codesTap(int x, int y) {
 }
 
 // ------------------------------------------------------------------ link page
-static const Btn BTN_RECONNECT = {4, 200, 100, 36};
-static const Btn BTN_NEWADAPTER = {110, 200, 100, 36};
-static const Btn BTN_TOUCHCAL = {216, 200, 100, 36};
+static const Btn BTN_RECONNECT = {SX(4), SY(200), SX(100), SY(36)};
+static const Btn BTN_NEWADAPTER = {SX(110), SY(200), SX(100), SY(36)};
+static const Btn BTN_TOUCHCAL = {SX(216), SY(200), SX(100), SY(36)};
 
 static void drawLinkRow(int row, const char *label, const String &value, uint16_t color = C_TEXT) {
-  int y = TAB_H + 4 + row * 20;
-  tft.fillRect(0, y, W, 18, C_BG);
+  int y = TAB_H + SY(4) + row * SY(20);
+  tft.fillRect(0, y, W, SY(18), C_BG);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_LABEL, C_BG);
-  tft.drawString(label, 8, y, 2);
+  tft.drawString(label, SX(8), y, 2);
   tft.setTextColor(color, C_BG);
-  drawFit(value, 110, y, 2, W - 118);
+  drawFit(value, SX(110), y, 2, W - SX(118));
 }
 
 static void updateLinkDynamic() {
@@ -1754,7 +1767,7 @@ static void drawLinkPage() {
   updateLinkDynamic();
   tft.setTextDatum(BR_DATUM);
   tft.setTextColor(C_EDGE, C_BG);
-  tft.drawString("CYD-OBD-BLE v" FW_VERSION, W - 6, 196, 1);
+  tft.drawString("CYD-OBD-BLE v" FW_VERSION, W - SX(6), SY(196), 1);
   drawButton(BTN_RECONNECT, "RECONNECT", C_ACCENT);
   drawButton(BTN_NEWADAPTER, "NEW ADAPTER", C_WARN);
   drawButton(BTN_TOUCHCAL, "TOUCH CAL", C_LABEL);
@@ -1778,8 +1791,8 @@ struct Found {
 };
 static Found found[5];
 static int foundCount = 0;
-static const Btn BTN_RESCAN = {4, 200, 152, 36};
-static const Btn BTN_PICKHOME = {164, 200, 152, 36};
+static const Btn BTN_RESCAN = {SX(4), SY(200), SX(152), SY(36)};
+static const Btn BTN_PICKHOME = {SX(164), SY(200), SX(152), SY(36)};
 
 static bool looksLikeObd(String n) {
   n.toUpperCase();
@@ -1791,26 +1804,26 @@ static void drawPickList() {
   tft.fillScreen(C_BG);
   tft.setTextDatum(TC_DATUM);
   tft.setTextColor(C_ACCENT, C_BG);
-  tft.drawString("Pick your OBD adapter", W / 2, 6, 4);
+  tft.drawString("Pick your OBD adapter", W / 2, SY(6), 4);
   if (foundCount == 0) {
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString("No Bluetooth adapters found.", W / 2, 70, 2);
-    tft.drawString("Plug the ELM327 into the OBD port,", W / 2, 96, 2);
-    tft.drawString("turn the key ON, then scan again.", W / 2, 114, 2);
+    tft.drawString("No Bluetooth adapters found.", W / 2, SY(70), 2);
+    tft.drawString("Plug the ELM327 into the OBD port,", W / 2, SY(96), 2);
+    tft.drawString("turn the key ON, then scan again.", W / 2, SY(114), 2);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString("(Close any phone app connected to", W / 2, 146, 2);
-    tft.drawString("it first: most allow one link.)", W / 2, 164, 2);
+    tft.drawString("(Close any phone app connected to", W / 2, SY(146), 2);
+    tft.drawString("it first: most allow one link.)", W / 2, SY(164), 2);
   }
   for (int i = 0; i < foundCount; i++) {
-    int y = 40 + i * 31;
+    int y = SY(40) + i * SY(31);
     bool obd = looksLikeObd(found[i].name);
-    tft.fillRoundRect(8, y, W - 16, 28, 5, C_PANEL);
+    tft.fillRoundRect(SX(8), y, W - SX(16), SY(28), SX(5), C_PANEL);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(obd ? C_GOOD : C_TEXT, C_PANEL);
-    drawFit(found[i].name.length() ? found[i].name : String("(no name)"), 16, y + 14, 2, 150);
+    drawFit(found[i].name.length() ? found[i].name : String("(no name)"), SX(16), y + SY(14), 2, SX(150));
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(C_LABEL, C_PANEL);
-    tft.drawString(macToString(found[i].mac), W - 16, y + 14, 2);
+    tft.drawString(macToString(found[i].mac), W - SX(16), y + SY(14), 2);
   }
   drawButton(BTN_RESCAN, "SCAN AGAIN", C_ACCENT);
   drawButton(BTN_PICKHOME, "WIFI (HOME)", C_TEXT);
@@ -1870,9 +1883,9 @@ static void enterPick() {
 }
 
 // ------------------------------------------------------------------ connecting
-static const Btn BTN_RETRY = {4, 200, 100, 36};
-static const Btn BTN_PICK = {110, 200, 100, 36};
-static const Btn BTN_HOME = {216, 200, 100, 36};
+static const Btn BTN_RETRY = {SX(4), SY(200), SX(100), SY(36)};
+static const Btn BTN_PICK = {SX(110), SY(200), SX(100), SY(36)};
+static const Btn BTN_HOME = {SX(216), SY(200), SX(100), SY(36)};
 static uint32_t nextAttempt = 0;
 static int connectTries = 0;
 static int connectFails = 0;  // in a row; 3 = not in the truck: home mode
@@ -2020,7 +2033,7 @@ static bool homeOtaRunning = false;
 static uint32_t homeSince = 0;
 static uint32_t homeLastTouch = 0;
 static lv_disp_draw_buf_t lvDrawBuf;
-static lv_color_t lvPixels[320 * 10];
+static lv_color_t lvPixels[W * 10];
 
 static void lvFlush(lv_disp_drv_t *disp, const lv_area_t *a, lv_color_t *colors) {
   uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
@@ -2315,9 +2328,8 @@ static void handleHostname() {
 // wired on every panel this project supports -- it's the 2.8" boards' own readback pin,
 // and on the 4.0" board it's shared with the resistive touch controller's SPI bus,
 // so touch working there already proves it's connected) and streams it out as a 24-bit
-// BMP of the 320x240 logical canvas. That matches tft.setViewport()'s centred viewport
-// (see applyDisplay()), so this mirrors exactly what's drawn, not the letterboxed
-// borders on the bigger panels, and needs no rotation/offset handling of its own.
+// BMP of the WxH logical canvas (320x240 on the 2.8"/3.5" boards, the full native 480x320
+// on cyd40), needing no rotation/offset handling of its own.
 static void handleScreenBmp() {
   const uint32_t rowBytes = (uint32_t)W * 3;  // 320*3 = 960, a multiple of 4: no BMP row padding needed
   const uint32_t pixelDataSize = rowBytes * H;
@@ -2442,48 +2454,48 @@ static void handleJson() {
   web.send(200, "application/json", j);
 }
 
-static const Btn HOME_BTNS[3] = {{4, 200, 100, 36}, {110, 200, 100, 36}, {216, 200, 100, 36}};
+static const Btn HOME_BTNS[3] = {{SX(4), SY(200), SX(100), SY(36)}, {SX(110), SY(200), SX(100), SY(36)}, {SX(216), SY(200), SX(100), SY(36)}};
 
 static void drawHome() {
   tft.fillScreen(C_BG);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(C_ACCENT, C_BG);
-  tft.drawString("Home mode", 8, 6, 4);
+  tft.drawString("Home mode", SX(8), SY(6), 4);
   tft.setTextDatum(TR_DATUM);
   tft.setTextColor(C_LABEL, C_BG);
-  tft.drawString("v" FW_VERSION, W - 8, 12, 2);
+  tft.drawString("v" FW_VERSION, W - SX(8), SY(12), 2);
   tft.setTextDatum(TL_DATUM);
-  int y = 40;
+  int y = SY(40);
   if (homeWifiUp) {
     tft.setTextColor(C_GOOD, C_BG);
-    drawFit(String("WiFi: ") + WiFi.SSID(), 8, y, 2, W - 16);
-    y += 20;
+    drawFit(String("WiFi: ") + WiFi.SSID(), SX(8), y, 2, W - SX(16));
+    y += SY(20);
     tft.setTextColor(C_TEXT, C_BG);
-    tft.drawString(String("http://") + hostName + ".local", 8, y, 4);
-    y += 28;
+    tft.drawString(String("http://") + hostName + ".local", SX(8), y, 4);
+    y += SY(28);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString(String("or http://") + WiFi.localIP().toString(), 8, y, 2);
-    y += 24;
+    tft.drawString(String("or http://") + WiFi.localIP().toString(), SX(8), y, 2);
+    y += SY(24);
   } else {
     tft.setTextColor(C_WARN, C_BG);
-    tft.drawString("WiFi: connecting...", 8, y, 2);
-    y += 22;
+    tft.drawString("WiFi: connecting...", SX(8), y, 2);
+    y += SY(22);
     tft.setTextColor(C_LABEL, C_BG);
-    tft.drawString("Trying the saved networks. The network", 8, y, 2);
-    tft.drawString("picker opens if none is in range.", 8, y + 18, 2);
-    tft.drawString("No WiFi for 3 min: back to vehicle mode.", 8, y + 36, 2);
+    tft.drawString("Trying the saved networks. The network", SX(8), y, 2);
+    tft.drawString("picker opens if none is in range.", SX(8), y + SY(18), 2);
+    tft.drawString("No WiFi for 3 min: back to vehicle mode.", SX(8), y + SY(36), 2);
     return;  // buttons only once WiFi is up (the picker may take over the screen)
   }
   String tags[8];
   int nv = histVehicles(tags, 8);
   tft.setTextColor(C_TEXT, C_BG);
-  tft.drawString(String("Saved codes: ") + histCount + (nv ? String(" (") + nv + (nv == 1 ? " vehicle)" : " vehicles)") : String("")), 8, y, 2);
-  y += 20;
+  tft.drawString(String("Saved codes: ") + histCount + (nv ? String(" (") + nv + (nv == 1 ? " vehicle)" : " vehicles)") : String("")), SX(8), y, 2);
+  y += SY(20);
   tft.setTextColor(C_LABEL, C_BG);
-  tft.drawString("Web page: history + firmware update.", 8, y, 2);
-  y += 18;
-  tft.drawString("Back to the vehicle: tap VEHICLE, or", 8, y, 2);
-  tft.drawString("just power it up in the vehicle.", 8, y + 18, 2);
+  tft.drawString("Web page: history + firmware update.", SX(8), y, 2);
+  y += SY(18);
+  tft.drawString("Back to the vehicle: tap VEHICLE, or", SX(8), y, 2);
+  tft.drawString("just power it up in the vehicle.", SX(8), y + SY(18), 2);
   drawButton(HOME_BTNS[0], "VEHICLE", C_ACCENT);
   drawButton(HOME_BTNS[1], "WIFI", C_TEXT);
 }
@@ -2623,7 +2635,7 @@ static void handleTap(int x, int y) {
         return;
       }
       for (int i = 0; i < foundCount; i++) {
-        Btn row = {8, 40 + i * 31, W - 16, 28};
+        Btn row = {SX(8), SY(40) + i * SY(31), W - SX(16), SY(28)};
         if (hit(row, x, y)) {
           dbgLogf("Tap: picked %s %s", found[i].name.c_str(), macToString(found[i].mac).c_str());
           useAdapter(found[i]);
