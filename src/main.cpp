@@ -1817,6 +1817,8 @@ static void drawPickList() {
 }
 
 static void useAdapter(const Found &f) {
+  dbgLogf("useAdapter: saving %s %s type=%u as the adapter to connect to", f.name.c_str(),
+          macToString(f.mac).c_str(), f.addrType);
   memcpy(adapterMac, f.mac, 6);
   adapterAddrType = f.addrType;
   adapterName = f.name;
@@ -1842,6 +1844,7 @@ static void onBleDeviceFound(const char *name, const uint8_t mac[6], uint8_t add
 }
 
 static void scanAdapters() {
+  dbgLogf("scanAdapters: starting 10s scan");
   showMessage("Scanning for adapters", "Looking for BLE devices (10 s)...", "Key ON so the adapter has power.");
   bleDisconnect();
   foundCount = 0;
@@ -1853,6 +1856,7 @@ static void scanAdapters() {
       obdIdx = i;
     }
   }
+  dbgLogf("scanAdapters: done, %d device(s) found, %d look like an OBD adapter", foundCount, nObd);
   if (nObd == 1) {  // exactly one adapter-looking device: use it straight away
     useAdapter(found[obdIdx]);
     return;
@@ -2407,6 +2411,13 @@ static void handleBleLog() {
   web.send(200, "text/plain", dbgLogAll());
 }
 
+// Explicit reset for the accumulating log above -- it never clears itself, so this is the
+// only way to start a fresh log before a new test session.
+static void handleBleLogClear() {
+  dbgLogClear();
+  web.send(200, "text/plain", "cleared\n");
+}
+
 static void handleJson() {
   String j = "[";
   for (int i = 0; i < histCount; i++) {
@@ -2487,6 +2498,7 @@ static void homeStartServices() {
   web.on("/screen.bmp", HTTP_GET, handleScreenBmp);
   web.on("/share", HTTP_GET, handleShare);
   web.on("/blelog", HTTP_GET, handleBleLog);
+  web.on("/blelog/clear", HTTP_GET, handleBleLogClear);
   ElegantOTA.begin(&web);
   ElegantOTA.onStart([]() {
     homeOtaRunning = true;
@@ -2503,11 +2515,12 @@ static void homeStartServices() {
   });
   web.begin();
   homeServicesUp = true;
-  Serial.println("Home mode: web page at http://" + hostName + ".local");
+  dbgLogf("Home mode: web page at http://%s.local", hostName.c_str());
 }
 
 static void enterHome() {
   if (state == ST_HOME) return;
+  dbgLogf("enterHome (from state %d)", (int)state);
   state = ST_HOME;
   showMessage("Home mode", "Bluetooth off, starting WiFi...");
   // Bluetooth is not coming back without a restart: stop it and give its memory to WiFi.
@@ -2540,7 +2553,7 @@ static void enterHome() {
   TouchWifiProvisioner::begin(lv_scr_act(), hostName.c_str(), [](const String &ip) {
     homeWifiUp = true;
     homePickerOpen = false;
-    Serial.println("Home mode: WiFi up, " + ip);
+    dbgLogf("Home mode: WiFi up, %s", ip.c_str());
     if (!homeServicesUp) homeStartServices();
     drawHome();
   });
@@ -2571,6 +2584,7 @@ static void homeLoop() {
   }
   // Not at home after all (no WiFi for 3 minutes, nobody touching): try the truck again.
   if (!homeWifiUp && !homePickerOpen && millis() - homeSince > 180000 && millis() - homeLastTouch > 180000) {
+    dbgLogf("Home mode: no WiFi for 3 min, nobody touching -- restarting to try the vehicle again");
     showMessage("No WiFi here", "Trying the vehicle again...", "", C_WARN);
     delay(1500);
     ESP.restart();
@@ -2580,6 +2594,7 @@ static void homeLoop() {
 static void homeTap(int x, int y) {
   homeLastTouch = millis();
   if (hit(HOME_BTNS[0], x, y)) {
+    dbgLogf("Tap: Vehicle mode (restarting)");
     showMessage("Vehicle mode", "Restarting...");
     delay(500);
     ESP.restart();
@@ -2594,31 +2609,44 @@ static void homeTap(int x, int y) {
 
 // ------------------------------------------------------------------ touch dispatch
 static void handleTap(int x, int y) {
-  Serial.printf("Tap %d,%d\n", x, y);
+  dbgLogf("Tap %d,%d (state %d)", x, y, (int)state);
   switch (state) {
     case ST_PICK:
       if (hit(BTN_RESCAN, x, y)) {
+        dbgLogf("Tap: RESCAN");
         scanAdapters();
         return;
       }
       if (hit(BTN_PICKHOME, x, y)) {
+        dbgLogf("Tap: WIFI (from pick list)");
         enterHome();
         return;
       }
       for (int i = 0; i < foundCount; i++) {
         Btn row = {8, 40 + i * 31, W - 16, 28};
         if (hit(row, x, y)) {
+          dbgLogf("Tap: picked %s %s", found[i].name.c_str(), macToString(found[i].mac).c_str());
           useAdapter(found[i]);
           return;
         }
       }
+      dbgLogf("Tap: no button hit in ST_PICK");
       return;
 
     case ST_CONNECT:
     case ST_INIT:
-      if (hit(BTN_RETRY, x, y)) nextAttempt = 0;
-      else if (hit(BTN_PICK, x, y)) enterPick();
-      else if (hit(BTN_HOME, x, y)) enterHome();
+      if (hit(BTN_RETRY, x, y)) {
+        dbgLogf("Tap: RETRY");
+        nextAttempt = 0;
+      } else if (hit(BTN_PICK, x, y)) {
+        dbgLogf("Tap: NEW ADAPTER");
+        enterPick();
+      } else if (hit(BTN_HOME, x, y)) {
+        dbgLogf("Tap: WIFI (from connect screen)");
+        enterHome();
+      } else {
+        dbgLogf("Tap: no button hit in ST_CONNECT/ST_INIT");
+      }
       return;
 
     case ST_HOME:
@@ -2742,7 +2770,7 @@ void loop() {
       break;
     case ST_RUN: {
       if (!bleConnected()) {
-        Serial.println("Bluetooth link lost");
+        dbgLogf("Bluetooth link lost");
         curPid = -1;
         invalidateAll();
         state = ST_CONNECT;

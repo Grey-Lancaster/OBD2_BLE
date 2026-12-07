@@ -28,7 +28,28 @@ int BleElmStream::read() {
   return c;
 }
 
+// Printable-ASCII-safe rendering for the log: ELM327 traffic is normally ASCII AT
+// commands/responses, but show anything unexpected as \xHH rather than garbling the line.
+static String escapeBytes(const uint8_t *d, size_t n) {
+  String s;
+  size_t cap = n > 48 ? 48 : n;
+  for (size_t i = 0; i < cap; i++) {
+    uint8_t c = d[i];
+    if (c == '\r') s += "\\r";
+    else if (c == '\n') s += "\\n";
+    else if (c >= 0x20 && c < 0x7f) s += (char)c;
+    else {
+      char hex[6];
+      snprintf(hex, sizeof(hex), "\\x%02X", c);
+      s += hex;
+    }
+  }
+  if (n > cap) s += "...";
+  return s;
+}
+
 void BleElmStream::onNotify(const uint8_t *data, size_t len) {
+  dbgLogf("BLE RX (%u B): %s", (unsigned)len, escapeBytes(data, len).c_str());
   portENTER_CRITICAL(&lock_);
   for (size_t i = 0; i < len; i++) {
     size_t next = (rxHead_ + 1) % kRxSize;
@@ -47,7 +68,10 @@ void BleElmStream::reset() {
 }
 
 void BleElmStream::flushTx() {
-  if (tx_ && txLen_) tx_->writeValue(txBuf_, txLen_, tx_->canWrite());
+  if (tx_ && txLen_) {
+    dbgLogf("BLE TX (%u B): %s", (unsigned)txLen_, escapeBytes(txBuf_, txLen_).c_str());
+    tx_->writeValue(txBuf_, txLen_, tx_->canWrite());
+  }
   txLen_ = 0;
 }
 

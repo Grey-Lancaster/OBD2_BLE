@@ -4,11 +4,39 @@
 #include <stdarg.h>
 
 static const esp_partition_t *gPart = nullptr;
-static uint32_t gWriteOff = 0;
+static uint32_t gWriteOff = 0;  // bytes already written to the partition (across all boots)
 static bool gFull = false;
-static String gPrevText;  // previous boot's log, read once in dbgLogInit()
-static String gThisText;  // this boot's log, appended to as dbgLogf() is called
+static String gPrior;    // everything read back from flash at boot (prior boots' log)
+static String gThisText; // lines logged this boot, appended to as dbgLogf() is called
 static Preferences dbgPrefs;
+
+static void loadFromFlash() {
+  gPrior = "";
+  uint32_t len = dbgPrefs.getUInt("len", 0);
+  if (len > gPart->size) len = 0;  // corrupt/stale pointer: don't read garbage
+  if (len > 0) {
+    char *buf = (char *)malloc(len + 1);
+    if (buf) {
+      if (esp_partition_read(gPart, 0, buf, len) == ESP_OK) {
+        buf[len] = 0;
+        gPrior = String(buf);
+      }
+      free(buf);
+    }
+  }
+  gWriteOff = len;
+  gFull = false;
+}
+
+void dbgLogClear() {
+  if (gPart) esp_partition_erase_range(gPart, 0, gPart->size);
+  gWriteOff = 0;
+  gFull = false;
+  gPrior = "";
+  gThisText = "";
+  dbgPrefs.putUInt("len", 0);
+  dbgPrefs.putUInt("boot", 0);
+}
 
 void dbgLogInit() {
   dbgPrefs.begin("dbglog", false);
@@ -18,26 +46,14 @@ void dbgLogInit() {
     return;
   }
 
-  uint32_t prevLen = dbgPrefs.getUInt("len", 0);
-  if (prevLen > gPart->size) prevLen = 0;  // corrupt/stale pointer: don't read garbage
-  if (prevLen > 0) {
-    char *buf = (char *)malloc(prevLen + 1);
-    if (buf) {
-      if (esp_partition_read(gPart, 0, buf, prevLen) == ESP_OK) {
-        buf[prevLen] = 0;
-        gPrevText = String(buf);
-      }
-      free(buf);
-    }
-  }
-  Serial.printf("=== BLE log from previous boot (%u bytes) ===\n", (unsigned)prevLen);
-  if (gPrevText.length()) Serial.print(gPrevText);
-  Serial.println("=== end of previous log ===");
+  loadFromFlash();
+  Serial.printf("=== BLE log so far, all prior boots (%u bytes) ===\n", (unsigned)gWriteOff);
+  if (gPrior.length()) Serial.print(gPrior);
+  Serial.println("=== end of prior log ===");
 
-  esp_partition_erase_range(gPart, 0, gPart->size);
-  gWriteOff = 0;
-  gFull = false;
-  dbgPrefs.putUInt("len", 0);
+  uint32_t bootNum = dbgPrefs.getUInt("boot", 0) + 1;
+  dbgPrefs.putUInt("boot", bootNum);
+  dbgLogf("----- boot %u -----", (unsigned)bootNum);
 }
 
 void dbgLogf(const char *fmt, ...) {
@@ -55,7 +71,7 @@ void dbgLogf(const char *fmt, ...) {
   size_t len = strlen(buf);
   if (gWriteOff + len + 1 > gPart->size) {
     gFull = true;
-    Serial.println("dbglog: partition full, no longer persisting new lines this session");
+    Serial.println("dbglog: partition full, no longer persisting new lines (clear it via /blelog/clear)");
     return;
   }
   esp_partition_write(gPart, gWriteOff, buf, len);
@@ -66,13 +82,8 @@ void dbgLogf(const char *fmt, ...) {
 
 String dbgLogAll() {
   String s;
-  s.reserve(gPrevText.length() + gThisText.length() + 64);
-  if (gPrevText.length()) {
-    s += F("=== previous boot ===\n");
-    s += gPrevText;
-    s += '\n';
-  }
-  s += F("=== this session ===\n");
+  s.reserve(gPrior.length() + gThisText.length() + 64);
+  s += gPrior;
   s += gThisText;
   return s;
 }
