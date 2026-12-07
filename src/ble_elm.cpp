@@ -69,7 +69,11 @@ void BleElmStream::reset() {
 
 void BleElmStream::flushTx() {
   if (tx_ && txLen_) {
-    bool withResponse = tx_->canWrite();
+    // Prefer write-without-response when the characteristic offers it: these cheap BLE-UART
+    // bridge chips ACK a write-with-response at the GATT layer either way (hence writes always
+    // logging "ok"), but some only actually relay Write Command payloads to the attached UART,
+    // which would explain writes always succeeding yet the adapter never responding.
+    bool withResponse = tx_->canWrite() && !tx_->canWriteNoResponse();
     bool ok = tx_->writeValue(txBuf_, txLen_, withResponse);
     dbgLogf("BLE TX (%u B, %s): %s -> %s", (unsigned)txLen_, withResponse ? "w/resp" : "no resp",
             escapeBytes(txBuf_, txLen_).c_str(), ok ? "ok" : "FAILED");
