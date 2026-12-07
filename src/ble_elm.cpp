@@ -128,14 +128,20 @@ void bleScan(uint32_t seconds, BleDeviceFoundCb cb) {
 
 // ------------------------------------------------------------------ connecting
 // GATT profiles reported for BLE ELM327-style adapters, tried in this order.
-// The first is the Vgate iCar Pro BLE 4.0's profile per a community report
-// (an ABRP feature-request ticket), not vendor documentation, so it is
-// unverified; the others are common generic clone defaults. If none of them
-// match, every service on the device is probed for a usable pair instead.
+// The first is this project's own "IOS-Vlink" adapter's real data channel: a
+// Feasycom FSC-BT826N module, confirmed from this exact adapter's own GATT map
+// (dumped live -- see git history) and matching an independent community report
+// of the same device name. It also exposes 18F0/2AF0/2AF1 (next in the list),
+// which looks like a usable ELM327 BLE profile (notify+write both present) but
+// in practice never answers a single AT command -- it's likely a compatibility
+// shim, not live. The rest are common generic clone defaults, unverified. If
+// none of them match, every service on the device is probed for a usable pair.
 struct BleProfile {
   const char *svc, *notify, *write, *label;
 };
 static const BleProfile kProfiles[] = {
+    {"e7810a71-73ae-499d-8c15-faa9aef0c3f2", "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f",
+     "bef8d6c9-9c21-4c9e-b632-bd58c1009f9f", "Feasycom custom UART (IOS-Vlink)"},
     {"18f0", "2af0", "2af1", "iCar Pro BLE (community-reported)"},
     {"fff0", "fff1", "fff2", "generic ELM327 BLE clone"},
     {"ffe0", "ffe1", "ffe1", "HM-10/JDY UART-style"},
@@ -208,28 +214,28 @@ bool bleConnect(const uint8_t mac[6], uint8_t addrType) {
       break;
     }
   }
-  // Always dump the full GATT map, even when a known profile already matched above: if that
-  // match turns out to be the wrong characteristic for this specific adapter (connects fine,
-  // subscribes fine, but the adapter never actually answers on it), this is what shows whether
-  // a better-looking candidate was sitting right next to it the whole time.
-  bool matchedKnown = rx && tx;
-  auto *services = gClient->getServices(true);
-  dbgLogf("BLE: full GATT map (%u service(s)):", (unsigned)services->size());
-  for (auto *svc : *services) {
-    auto *chars = svc->getCharacteristics(true);
-    dbgLogf("  service %s: %u characteristic(s)", svc->getUUID().toString().c_str(), (unsigned)chars->size());
-    for (auto *ch : *chars) {
-      dbgLogf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d",
-              ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
-              ch->canWriteNoResponse(), ch->canRead());
-      if (!matchedKnown) {
+  // Only force the heavier full-service/characteristic re-discovery when the known profile
+  // didn't already match: doing it unconditionally on every connect (on top of the targeted
+  // getService() lookup above) was too much for this adapter's BLE stack and caused a
+  // crash/reboot on a real connect. The known profile already tells us notify/write work.
+  if (!rx || !tx) {
+    dbgLogf("BLE: no known profile matched, probing all services...");
+    auto *services = gClient->getServices(true);
+    dbgLogf("BLE: adapter exposes %u service(s)", (unsigned)services->size());
+    for (auto *svc : *services) {
+      auto *chars = svc->getCharacteristics(true);
+      dbgLogf("  service %s: %u characteristic(s)", svc->getUUID().toString().c_str(), (unsigned)chars->size());
+      for (auto *ch : *chars) {
+        dbgLogf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d",
+                ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
+                ch->canWriteNoResponse(), ch->canRead());
         if (!rx && (ch->canNotify() || ch->canIndicate())) rx = ch;
         if (!tx && (ch->canWrite() || ch->canWriteNoResponse())) tx = ch;
       }
     }
+    if (rx && tx)
+      dbgLogf("BLE: probed, using notify=%s write=%s", rx->getUUID().toString().c_str(), tx->getUUID().toString().c_str());
   }
-  if (!matchedKnown && rx && tx)
-    dbgLogf("BLE: probed, using notify=%s write=%s", rx->getUUID().toString().c_str(), tx->getUUID().toString().c_str());
   if (!rx || !tx) {
     dbgLogf("BLE: could not find usable notify+write characteristics");
     gClient->disconnect();
