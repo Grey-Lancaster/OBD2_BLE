@@ -57,11 +57,14 @@ void dbgLogInit() {
 }
 
 void dbgLogf(const char *fmt, ...) {
-  char buf[200];
+  char msg[188];
   va_list ap;
   va_start(ap, fmt);
-  vsnprintf(buf, sizeof(buf), fmt, ap);
+  vsnprintf(msg, sizeof(msg), fmt, ap);
   va_end(ap);
+
+  char buf[200];
+  snprintf(buf, sizeof(buf), "[%lu] %s", (unsigned long)millis(), msg);
 
   Serial.println(buf);
   gThisText += buf;

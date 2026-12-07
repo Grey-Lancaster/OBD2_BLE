@@ -69,8 +69,10 @@ void BleElmStream::reset() {
 
 void BleElmStream::flushTx() {
   if (tx_ && txLen_) {
-    dbgLogf("BLE TX (%u B): %s", (unsigned)txLen_, escapeBytes(txBuf_, txLen_).c_str());
-    tx_->writeValue(txBuf_, txLen_, tx_->canWrite());
+    bool withResponse = tx_->canWrite();
+    bool ok = tx_->writeValue(txBuf_, txLen_, withResponse);
+    dbgLogf("BLE TX (%u B, %s): %s -> %s", (unsigned)txLen_, withResponse ? "w/resp" : "no resp",
+            escapeBytes(txBuf_, txLen_).c_str(), ok ? "ok" : "FAILED");
   }
   txLen_ = 0;
 }
@@ -206,31 +208,36 @@ bool bleConnect(const uint8_t mac[6], uint8_t addrType) {
       break;
     }
   }
-  if (!rx || !tx) {
-    dbgLogf("BLE: no known profile matched, probing all services...");
-    auto *services = gClient->getServices(true);
-    dbgLogf("BLE: adapter exposes %u service(s)", (unsigned)services->size());
-    for (auto *svc : *services) {
-      auto *chars = svc->getCharacteristics(true);
-      dbgLogf("  service %s: %u characteristic(s)", svc->getUUID().toString().c_str(), (unsigned)chars->size());
-      for (auto *ch : *chars) {
-        dbgLogf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d",
-                ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
-                ch->canWriteNoResponse(), ch->canRead());
+  // Always dump the full GATT map, even when a known profile already matched above: if that
+  // match turns out to be the wrong characteristic for this specific adapter (connects fine,
+  // subscribes fine, but the adapter never actually answers on it), this is what shows whether
+  // a better-looking candidate was sitting right next to it the whole time.
+  bool matchedKnown = rx && tx;
+  auto *services = gClient->getServices(true);
+  dbgLogf("BLE: full GATT map (%u service(s)):", (unsigned)services->size());
+  for (auto *svc : *services) {
+    auto *chars = svc->getCharacteristics(true);
+    dbgLogf("  service %s: %u characteristic(s)", svc->getUUID().toString().c_str(), (unsigned)chars->size());
+    for (auto *ch : *chars) {
+      dbgLogf("    char %s  notify=%d indicate=%d write=%d writeNR=%d read=%d",
+              ch->getUUID().toString().c_str(), ch->canNotify(), ch->canIndicate(), ch->canWrite(),
+              ch->canWriteNoResponse(), ch->canRead());
+      if (!matchedKnown) {
         if (!rx && (ch->canNotify() || ch->canIndicate())) rx = ch;
         if (!tx && (ch->canWrite() || ch->canWriteNoResponse())) tx = ch;
       }
     }
-    if (rx && tx)
-      dbgLogf("BLE: probed, using notify=%s write=%s", rx->getUUID().toString().c_str(), tx->getUUID().toString().c_str());
   }
+  if (!matchedKnown && rx && tx)
+    dbgLogf("BLE: probed, using notify=%s write=%s", rx->getUUID().toString().c_str(), tx->getUUID().toString().c_str());
   if (!rx || !tx) {
     dbgLogf("BLE: could not find usable notify+write characteristics");
     gClient->disconnect();
     return false;
   }
-  if (!rx->subscribe(rx->canNotify(), notifyThunk)) {
-    dbgLogf("BLE: subscribe failed");
+  bool sub = rx->subscribe(rx->canNotify(), notifyThunk);
+  dbgLogf("BLE: subscribe to %s: %s", rx->getUUID().toString().c_str(), sub ? "ok" : "FAILED");
+  if (!sub) {
     gClient->disconnect();
     return false;
   }
