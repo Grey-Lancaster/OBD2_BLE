@@ -117,6 +117,13 @@ static ScanCB gScanCb;
 
 void bleInit(const char *localName) {
   NimBLEDevice::init(localName);
+  // No bonding (nothing to remember across power cycles -- the adapter de-pairs on its own
+  // anyway), but Secure Connections stays on and IO cap is NoInputNoOutput so a peer that
+  // demands encryption before it'll honor a CCCD/characteristic write (which some of these BLE
+  // OBD adapters do -- see a reference ESP-IDF project using this same GATT profile) can still
+  // pair "Just Works" on demand, driven by NimBLE's own retry-on-insufficient-auth logic.
+  NimBLEDevice::setSecurityAuth(false, false, true);
+  NimBLEDevice::setSecurityIOCap(ESP_IO_CAP_NONE);
   NimBLEScan *pScan = NimBLEDevice::getScan();
   pScan->setAdvertisedDeviceCallbacks(&gScanCb);
   pScan->setActiveScan(true);
@@ -250,7 +257,12 @@ bool bleConnect(const uint8_t mac[6], uint8_t addrType) {
   // the peer was ever told to turn notifications on, so check for the CCCD explicitly.
   NimBLERemoteDescriptor *cccd = rx->getDescriptor(NimBLEUUID((uint16_t)0x2902));
   dbgLogf("BLE: %s has a CCCD (0x2902): %s", rx->getUUID().toString().c_str(), cccd ? "yes" : "NO");
-  bool sub = rx->subscribe(rx->canNotify(), notifyThunk);
+  // Ask for a write response on the CCCD write (subscribe()'s 3rd arg defaults to false, i.e.
+  // "fire and forget" -- that path never learns whether the peer actually accepted the write,
+  // so a peer that silently requires an encrypted link first would still get reported "ok" with
+  // notifications never really turned on. response=true makes NimBLE wait for the real ATT
+  // result and, on an insufficient-auth/-encryption error, automatically pair and retry once.
+  bool sub = rx->subscribe(rx->canNotify(), notifyThunk, true);
   dbgLogf("BLE: subscribe to %s: %s", rx->getUUID().toString().c_str(), sub ? "ok" : "FAILED");
   if (!sub) {
     gClient->disconnect();
