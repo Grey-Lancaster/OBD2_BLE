@@ -143,7 +143,15 @@ static void drawButton(const Btn &b, const char *label, uint16_t color) {
   tft.drawRoundRect(b.x, b.y, b.w, b.h, SX(6), color);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(color, C_PANEL);
-  tft.drawString(label, b.x + b.w / 2, b.y + b.h / 2, 2);
+#ifdef BOARD_CYD40
+  // The 4" panel has enough headroom to show button labels a size up (font 4 vs 2), but a
+  // few labels ("NEW ADAPTER", "RECONNECT"...) are too wide for the narrower buttons at that
+  // size -- fall back to the normal size for those rather than overflow the button.
+  int font = tft.textWidth(label, 4) <= b.w - SX(12) ? 4 : 2;
+#else
+  int font = 2;
+#endif
+  tft.drawString(label, b.x + b.w / 2, b.y + b.h / 2, font);
 }
 
 // Centred message screen (used while connecting etc.)
@@ -350,7 +358,11 @@ static void calibrateTouch() {
       tft.drawCircle(tx[i], ty[i], SX(8), C_GOOD);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(C_WARN, C_BG);
+#ifdef BOARD_CYD40
+      tft.drawString(String("Touch the crosshair ") + (i + 1) + "/5", W / 2, i == 4 ? H / 2 + SY(36) : H / 2, 4);
+#else
       tft.drawString(String("Touch the crosshair ") + (i + 1) + "/5", W / 2, i == 4 ? H / 2 + SY(36) : H / 2, 2);
+#endif
       while (rawTouched(p)) delay(10);
       delay(250);
       while (!rawTouched(p)) delay(10);
