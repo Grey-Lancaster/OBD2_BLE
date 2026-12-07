@@ -245,6 +245,11 @@ bool bleConnect(const uint8_t mac[6], uint8_t addrType) {
     gClient->disconnect();
     return false;
   }
+  // NimBLE's subscribe()/setNotify() silently returns true (no peer write at all) when the
+  // characteristic has no 0x2902 CCCD descriptor -- "ok" from subscribe() alone doesn't prove
+  // the peer was ever told to turn notifications on, so check for the CCCD explicitly.
+  NimBLERemoteDescriptor *cccd = rx->getDescriptor(NimBLEUUID((uint16_t)0x2902));
+  dbgLogf("BLE: %s has a CCCD (0x2902): %s", rx->getUUID().toString().c_str(), cccd ? "yes" : "NO");
   bool sub = rx->subscribe(rx->canNotify(), notifyThunk);
   dbgLogf("BLE: subscribe to %s: %s", rx->getUUID().toString().c_str(), sub ? "ok" : "FAILED");
   if (!sub) {
