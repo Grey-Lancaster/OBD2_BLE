@@ -10,22 +10,36 @@ static String gPrior;    // everything read back from flash at boot (prior boots
 static String gThisText; // lines logged this boot, appended to as dbgLogf() is called
 static Preferences dbgPrefs;
 
+// Loading the whole log into one String at boot crashed (LoadProhibited inside a memmove)
+// once the log had grown close to the partition's 64 KB over a long debugging session --
+// only the most recent lines are ever actually useful to read after a reboot anyway, so at
+// most this much is kept in RAM; the rest stays on flash (still counted in gWriteOff) but
+// is simply never loaded back.
+static const uint32_t MAX_LOAD = 8192;
+
 static void loadFromFlash() {
   gPrior = "";
   uint32_t len = dbgPrefs.getUInt("len", 0);
   if (len > gPart->size) len = 0;  // corrupt/stale pointer: don't read garbage
-  if (len > 0) {
-    char *buf = (char *)malloc(len + 1);
+  uint32_t loadLen = len > MAX_LOAD ? MAX_LOAD : len;
+  uint32_t loadStart = len - loadLen;
+  if (loadLen > 0) {
+    char *buf = (char *)malloc(loadLen + 1);
     if (buf) {
-      if (esp_partition_read(gPart, 0, buf, len) == ESP_OK) {
-        buf[len] = 0;
+      if (esp_partition_read(gPart, loadStart, buf, loadLen) == ESP_OK) {
+        buf[loadLen] = 0;
         gPrior = String(buf);
+        if (loadStart > 0) {  // started mid-line: drop the truncated partial line
+          int nl = gPrior.indexOf('\n');
+          if (nl >= 0) gPrior = gPrior.substring(nl + 1);
+          gPrior = "...(earlier log truncated)...\n" + gPrior;
+        }
       }
       free(buf);
     }
   }
   gWriteOff = len;
-  gFull = false;
+  gFull = len >= gPart->size;
 }
 
 void dbgLogClear() {
