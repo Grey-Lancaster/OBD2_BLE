@@ -1,5 +1,5 @@
 /*
-  CYD-OBD-BLE: OBD-II gauges and trouble codes on a 2.8" CYD (ESP32-2432S028).
+  OBD2-BLE: OBD-II gauges and trouble codes on a 2.8" CYD (ESP32-2432S028).
 
   Talks to a BLE ELM327 adapter (e.g. Vgate iCar Pro BLE 4.0) plugged into the
   vehicle's OBD port. Built for a 2006 Hummer H3 (J1850 VPW) and a 2011 Chevy
@@ -1813,7 +1813,7 @@ static void drawLinkPage() {
   updateLinkDynamic();
   tft.setTextDatum(BR_DATUM);
   tft.setTextColor(C_EDGE, C_BG);
-  tft.drawString("CYD-OBD-BLE v" FW_VERSION, W - SX(6), SY(196), 1);
+  tft.drawString("OBD2-BLE v" FW_VERSION, W - SX(6), SY(196), 1);
   drawButton(BTN_RECONNECT, "RECONNECT", C_ACCENT);
   drawButton(BTN_NEWADAPTER, "NEW ADAPTER", C_WARN);
   drawButton(BTN_TOUCHCAL, "TOUCH CAL", C_LABEL);
@@ -2239,7 +2239,7 @@ static void handleRoot() {
   String h;
   h.reserve(8000);
   h += F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-         "<title>CYD-OBD-BLE</title><style>"
+         "<title>OBD2-BLE</title><style>"
          ":root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--mu:#5d6676;--ed:#dde1e7;--ac:#0a84c6;--bad:#c62828;--warn:#b26a00}"
          "@media(prefers-color-scheme:dark){:root{--bg:#11151c;--card:#1a2029;--tx:#e6e9ef;--mu:#9aa3b2;--ed:#2c3440;--ac:#2aa8ec;--bad:#ff6b6b;--warn:#f0a63a}}"
          "body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}"
@@ -2248,7 +2248,7 @@ static void handleRoot() {
          ".mu{color:var(--mu)}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--ed);vertical-align:top}"
          "th{color:var(--mu);font-weight:600}.code{font-weight:700;white-space:nowrap}.st{color:var(--bad)}.pe{color:var(--warn)}.cl{color:var(--mu)}"
          "a{color:var(--ac)}.ff{font-size:.88rem;color:var(--mu)}.dd{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.dd select,.dd input,.dd button{font:inherit;padding:5px 8px;border:1px solid var(--ed);border-radius:6px;background:var(--bg);color:var(--tx)}.dd button{background:var(--ac);color:#fff;border-color:var(--ac);cursor:pointer}</style></head><body><main>");
-  h += F("<h1>CYD-OBD-BLE</h1><p class='mu'>Saved trouble code history. Firmware v" FW_VERSION " &middot; <a href='/update'>Firmware update</a> &middot; <a href='/api/history'>JSON</a>"
+  h += F("<h1>OBD2-BLE</h1><p class='mu'>Saved trouble code history. Firmware v" FW_VERSION " &middot; <a href='/update'>Firmware update</a> &middot; <a href='/api/history'>JSON</a>"
          " &middot; <a href='/share'>Share screen</a> &middot; <a href='/screen.bmp'>Raw screen mirror</a>"
          " &middot; <a href='/blelog'>BLE log</a></p>");
 
@@ -2460,14 +2460,14 @@ static void handleShare() {
   String html;
   html.reserve(1024);
   html += F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-             "<title>CYD-OBD-BLE - screen</title><style>"
+             "<title>OBD2-BLE - screen</title><style>"
              ":root{--bg:#f4f5f7;--card:#fff;--tx:#1d2330;--mu:#5d6676;--ed:#dde1e7;--ac:#0a84c6}"
              "@media(prefers-color-scheme:dark){:root{--bg:#11151c;--card:#1a2029;--tx:#e6e9ef;--mu:#9aa3b2;--ed:#2c3440;--ac:#2aa8ec}}"
              "body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}"
              "main{max-width:480px;margin:0 auto;padding:20px 16px 40px}h1{margin:0 0 4px}"
              ".card{background:var(--card);border:1px solid var(--ed);border-radius:10px;overflow:hidden;margin:14px 0}"
              ".mu{color:var(--mu)}a{color:var(--ac)}</style></head><body><main>");
-  html += F("<h1>CYD-OBD-BLE</h1>"
+  html += F("<h1>OBD2-BLE</h1>"
              "<div class='card'><img id='shot' src='/screen.bmp' style='display:block;width:100%;image-rendering:pixelated' "
              "onload=\"document.getElementById('ts').textContent=new Date().toLocaleTimeString()\"></div>"
              "<p class='mu'>Last updated <span id='ts'>just now</span></p>"
@@ -2527,6 +2527,40 @@ static void drawHome() {
   tft.drawString("v" FW_VERSION, W - SX(8), SY(12), 2);
   tft.setTextDatum(TL_DATUM);
   int y = SY(40);
+#ifdef BOARD_CYD40
+  // Each line tries the larger font across (almost) the full screen width before falling
+  // back, so short lines (an SSID, an IP) grow a size, and the two longer sentences wrap
+  // using that same full width -- using fewer, bigger lines instead of shrinking -- via
+  // drawWrapped(). The line-to-line gap comes from the font's own real height, not a guess,
+  // so whichever size a line lands on, the next one never overlaps it.
+  const int maxW = W - SX(16);
+  auto homeLine = [&](const String &s, uint16_t color) {
+    tft.setTextColor(color, C_BG);
+    int f = tft.textWidth(s, 4) <= maxW ? 4 : 2;
+    tft.drawString(s, SX(8), y, f);
+    y += tft.fontHeight(f) + SY(4);
+  };
+  if (homeWifiUp) {
+    homeLine(String("WiFi: ") + WiFi.SSID(), C_GOOD);
+    homeLine(String("http://") + hostName + ".local", C_TEXT);
+    homeLine(String("or http://") + WiFi.localIP().toString(), C_LABEL);
+    y += SY(4);
+  } else {
+    homeLine("WiFi: connecting...", C_WARN);
+    tft.setTextColor(C_LABEL, C_BG);
+    y = drawWrapped("Trying the saved networks. The network picker opens if none is in range.",
+                     SX(8), y, maxW, 4, tft.fontHeight(4) + SY(4), 2);
+    drawWrapped("No WiFi for 3 min: back to vehicle mode.", SX(8), y, maxW, 4, tft.fontHeight(4) + SY(4), 1);
+    return;  // buttons only once WiFi is up (the picker may take over the screen)
+  }
+  String tags[8];
+  int nv = histVehicles(tags, 8);
+  homeLine(String("Saved codes: ") + histCount + (nv ? String(" (") + nv + (nv == 1 ? " vehicle)" : " vehicles)") : String("")), C_TEXT);
+  tft.setTextColor(C_LABEL, C_BG);
+  y = drawWrapped("Web page: history + firmware update.", SX(8), y, maxW, 4, tft.fontHeight(4) + SY(4), 2);
+  drawWrapped("Back to the vehicle: tap VEHICLE, or just power it up in the vehicle.",
+              SX(8), y, maxW, 4, tft.fontHeight(4) + SY(4), 2);
+#else
   if (homeWifiUp) {
     tft.setTextColor(C_GOOD, C_BG);
     drawFit(String("WiFi: ") + WiFi.SSID(), SX(8), y, 2, W - SX(16));
@@ -2557,6 +2591,7 @@ static void drawHome() {
   y += SY(18);
   tft.drawString("Back to the vehicle: tap VEHICLE, or", SX(8), y, 2);
   tft.drawString("just power it up in the vehicle.", SX(8), y + SY(18), 2);
+#endif
   drawButton(HOME_BTNS[0], "VEHICLE", C_ACCENT);
   drawButton(HOME_BTNS[1], "WIFI", C_TEXT);
 }
@@ -2762,7 +2797,7 @@ static void handleTap(int x, int y) {
 // ------------------------------------------------------------------ setup / loop
 void setup() {
   Serial.begin(115200);
-  Serial.println("\nCYD-OBD-BLE v" FW_VERSION);
+  Serial.println("\nOBD2-BLE v" FW_VERSION);
   dbgLogInit();  // prints/persists the BLE connect log across a reboot with no PC attached
 
   for (int p : {LED_R, LED_G, LED_B}) {
@@ -2797,7 +2832,7 @@ void setup() {
   xptBegin();
   haveAff = prefs.getBytes("aff", touchAff, sizeof(touchAff)) == sizeof(touchAff);
 
-  showMessage("CYD-OBD-BLE", "OBD-II gauges  v" FW_VERSION, "Hold the screen now to recalibrate touch");
+  showMessage("OBD2-BLE", "OBD-II gauges  v" FW_VERSION, "Hold the screen now to recalibrate touch");
   bool held = true;
   for (int i = 0; i < 15; i++) {  // 1.5 s
     RawTouch p;
@@ -2810,7 +2845,7 @@ void setup() {
   adapterAddrType = prefs.getUChar("atype", 0);
   adapterName = prefs.getString("name", "");
 
-  bleInit("CYD-OBD-BLE");
+  bleInit("OBD2-BLE");
 
   if (haveAdapter) {
     state = ST_CONNECT;
