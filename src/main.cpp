@@ -44,7 +44,18 @@
 #define XPT2046_CLK 25
 #define XPT2046_CS 33
 
-// RGB LED (active low), kept off
+#ifdef BOARD_FREENOVE_S3
+// Freenove FNK0104S 4.0" (ESP32-S3): FT6336U capacitive touch on I2C, not the XPT2046 pins above.
+#include <Wire.h>
+#include "FT6336U.h"
+#define TOUCH_SDA 16
+#define TOUCH_SCL 15
+#define TOUCH_RST 18
+#define TOUCH_INT 17
+#endif
+
+// RGB LED (active low), kept off -- not present on the Freenove S3 board; GPIO 16/17 are the
+// capacitive touch I2C pins there, so this block is skipped entirely on that build (see setup()).
 #define LED_R 4
 #define LED_G 16
 #define LED_B 17
@@ -258,7 +269,37 @@ static uint16_t median3(uint16_t a, uint16_t b, uint16_t c) {
   return a > b ? a : b;
 }
 
-#ifdef TOUCH_CS
+#if defined(BOARD_FREENOVE_S3)
+// Freenove FNK0104S: FT6336U capacitive touch (I2C, pins above). The controller already reports
+// an absolute position (just in its own portrait frame), not raw ADC counts, so there is no
+// 5-point calibration here -- touchXY() takes xRaw/yRaw as final coordinates for this board.
+// They are still mapped to the same "normal" (non-flipped) landscape orientation the XPT2046
+// boards calibrate to, so the shared 180-degree "flipped" mirror in touchXY() keeps working.
+// A direct 5-byte burst read is used instead of the FT6336U library's scan(), which puts a
+// 10 ms delay on every register read and makes quick taps invisible to a poller.
+static FT6336U ctp(TOUCH_SDA, TOUCH_SCL, TOUCH_RST, TOUCH_INT);
+
+static void xptBegin() {
+  ctp.begin();
+  Wire.setClock(400000);
+}
+
+static bool rawTouched(RawTouch &p) {
+  Wire.beginTransmission(0x38);
+  Wire.write(0x02);  // TD_STATUS
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom((uint8_t)0x38, (uint8_t)5) != 5) return false;
+  uint8_t status = Wire.read() & 0x0F;
+  uint8_t xh = Wire.read(), xl = Wire.read(), yh = Wire.read(), yl = Wire.read();
+  if (status == 0 || status > 2) return false;
+  int rawX = constrain(((xh & 0x0F) << 8) | xl, 0, H - 1);  // panel's own portrait frame
+  int rawY = constrain(((yh & 0x0F) << 8) | yl, 0, W - 1);
+  p.xRaw = rawY;              // normal (non-flipped) landscape orientation
+  p.yRaw = (H - 1) - rawX;
+  p.zRaw = 1;
+  return true;
+}
+#elif defined(TOUCH_CS)
 // 4.0" board: touch shares the display's SPI bus, so TFT_eSPI reads it (a bit-banged
 // driver would take over the display's pins). Raw 12-bit values go through the same
 // 5-point calibration as the 2.8" boards.
@@ -415,6 +456,10 @@ static void calibrateTouch() {
 static bool touchXY(int &x, int &y) {
   RawTouch p;
   if (!rawTouched(p)) return false;
+#ifdef BOARD_FREENOVE_S3
+  x = p.xRaw;
+  y = p.yRaw;
+#else
   if (haveAff) {
     x = lroundf(touchAff[0] * p.xRaw + touchAff[1] * p.yRaw + touchAff[2]);
     y = lroundf(touchAff[3] * p.xRaw + touchAff[4] * p.yRaw + touchAff[5]);
@@ -422,6 +467,7 @@ static bool touchXY(int &x, int &y) {
     x = map(p.xRaw, 0, 4095, 0, W - 1);
     y = map(p.yRaw, 0, 4095, 0, H - 1);
   }
+#endif
   // The calibration is kept in the normal orientation; a 180-degree turn just mirrors it.
   if (flipped) {
     x = W - 1 - x;
@@ -2788,7 +2834,9 @@ static void handleTap(int x, int y) {
       finishPending();
       enterPick();
     } else if (hit(BTN_TOUCHCAL, x, y)) {
+#ifndef BOARD_FREENOVE_S3
       calibrateTouch();
+#endif
       drawPage();
     }
   }
@@ -2800,10 +2848,12 @@ void setup() {
   Serial.println("\nOBD2-BLE v" FW_VERSION);
   dbgLogInit();  // prints/persists the BLE connect log across a reboot with no PC attached
 
+#ifndef BOARD_FREENOVE_S3
   for (int p : {LED_R, LED_G, LED_B}) {
     pinMode(p, OUTPUT);
     digitalWrite(p, HIGH);
   }
+#endif
 
   tft.init();
   tft.setRotation(1);
@@ -2830,6 +2880,10 @@ void setup() {
   histLoad();
 
   xptBegin();
+#ifdef BOARD_FREENOVE_S3
+  // Capacitive touch needs no calibration -- see the FT6336U branch of rawTouched() above.
+  showMessage("OBD2-BLE", "OBD-II gauges  v" FW_VERSION);
+#else
   haveAff = prefs.getBytes("aff", touchAff, sizeof(touchAff)) == sizeof(touchAff);
 
   showMessage("OBD2-BLE", "OBD-II gauges  v" FW_VERSION, "Hold the screen now to recalibrate touch");
@@ -2840,6 +2894,7 @@ void setup() {
     delay(100);
   }
   if (!haveAff || held) calibrateTouch();
+#endif
 
   haveAdapter = prefs.getBytes("mac", adapterMac, 6) == 6;
   adapterAddrType = prefs.getUChar("atype", 0);
