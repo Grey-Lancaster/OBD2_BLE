@@ -39,11 +39,11 @@ jobs:
           # partitions.csv layout: bootloader 0x1000, partitions 0x8000, otadata 0xe000, app0 0x10000.
           # The factory image is flashed at offset 0 (web installer / esptool).
           esptool.py --chip esp32 merge_bin \
-            -o dist/CYD-OBD-BLE-${{ matrix.env }}-factory.bin \
+            -o dist/OBD2-BLE-${{ matrix.env }}-factory.bin \
             --flash_mode dio --flash_freq 40m --flash_size 4MB \
             0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT" 0x10000 $B/firmware.bin
-          # App-only image for WiFi updates (http://cyd-obd2-ble.local/update).
-          cp $B/firmware.bin dist/CYD-OBD-BLE-${{ matrix.env }}-firmware.bin
+          # App-only image for WiFi updates (http://obd2.local/update).
+          cp $B/firmware.bin dist/OBD2-BLE-${{ matrix.env }}-firmware.bin
           ls -l dist
 
       - uses: actions/upload-artifact@v4
@@ -63,7 +63,7 @@ jobs:
       - run: ls -l dist
       - uses: softprops/action-gh-release@v2
         with:
-          name: CYD-OBD-BLE ${{ github.ref_name }}
+          name: OBD2-BLE ${{ github.ref_name }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
           body: |
@@ -72,7 +72,7 @@ jobs:
             | `cyd` | 2.8" ILI9341, normal colours: the standard CYD. **Try this first.** |
             | `cyd2usb` | 2.8" ST7789: "2 USB" boards with an ST7789 display |
             | `cyd2b` | 2.8" ILI9341, inverted colours |
-            | `cyd40` | 4.0" ST7796 480×320 (the 2.8" layout is shown centred) |
+            | `cyd40` | 4.0" ST7796 480×320 (native layout, not the 2.8" design scaled up) |
 
             Wrong file = white screen or a negative picture. Nothing is damaged, just try another one.
 
@@ -82,7 +82,7 @@ jobs:
             USB serial.
 
             `*-factory.bin` is the complete image, flashed at offset 0:
-            `esptool.py --chip esp32 write_flash 0x0 CYD-OBD-BLE-cyd-factory.bin`
+            `esptool.py --chip esp32 write_flash 0x0 OBD2-BLE-cyd-factory.bin`
 
-            `*-firmware.bin` is the app only, for WiFi updates: open `http://cyd-obd2-ble.local/update`
+            `*-firmware.bin` is the app only, for WiFi updates: open `http://obd2.local/update`
             (home mode) and upload the one for your board. Settings and code history are kept.

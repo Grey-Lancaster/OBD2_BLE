@@ -1,4 +1,4 @@
-# OBD2_BLE (CYD-OBD-BLE)
+# OBD2_BLE (OBD2-BLE)
 
 The BLE sibling of [CYD-OBD2](https://github.com/Grey-Lancaster/CYD-OBD2): the same OBD-II
 gauges and trouble-code reader on a 2.8" "Cheap Yellow Display" (ESP32-2432S028, ILI9341),
