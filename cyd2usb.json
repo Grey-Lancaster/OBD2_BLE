@@ -1,0 +1,14 @@
+{
+  "name": "OBD2-BLE 0.2.0 (ST7789, \"2 USB\" boards)",
+  "version": "0.2.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "improv": false,
+      "parts": [
+        { "path": "cyd2usb.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

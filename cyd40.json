@@ -1,0 +1,14 @@
+{
+  "name": "OBD2-BLE 0.2.0 (4.0in ST7796, ESP32)",
+  "version": "0.2.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "improv": false,
+      "parts": [
+        { "path": "cyd40.bin", "offset": 0 }
+      ]
+    }
+  ]
+}

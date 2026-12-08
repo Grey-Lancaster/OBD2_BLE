@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="favicon.ico">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Web installer for OBD2-BLE: OBD-II gauges and trouble codes on a CYD or Freenove ESP32 display, using a BLE ELM327 adapter.">
+  <meta name="author" content="Grey Lancaster">
+  <title>OBD2-BLE Installer</title>
+  <script type="module" src="https://unpkg.com/esp-web-tools@10.1.0/dist/web/install-button.js?module"></script>
+  <style>
+    :root {
+      --bg: #f4f5f7; --card: #ffffff; --text: #1d2330; --muted: #5d6676; --edge: #dde1e7;
+      --accent: #0a84c6; --accent-text: #ffffff; --warn: #b26a00; --good: #1f8a3b; --code: #eef1f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #11151c; --card: #1a2029; --text: #e6e9ef; --muted: #9aa3b2; --edge: #2c3440;
+        --accent: #2aa8ec; --accent-text: #08121a; --warn: #f0a63a; --good: #4cc46c; --code: #232b36;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    main { max-width: 760px; margin: 0 auto; padding: 28px 16px 60px; }
+    h1 { font-size: 1.9rem; margin: 0 0 4px; }
+    h2 { font-size: 1.2rem; margin: 0 0 12px; }
+    .lead { color: var(--muted); margin: 0 0 24px; }
+    .card {
+      background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+      padding: 20px; margin-bottom: 18px;
+    }
+    label { font-weight: 600; display: block; margin-bottom: 6px; }
+    select {
+      width: 100%; font: inherit; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--edge); background: var(--bg); color: var(--text);
+    }
+    .hint { color: var(--muted); font-size: 0.92rem; margin: 8px 0 16px; }
+    esp-web-install-button { display: block; margin-top: 6px; }
+    esp-web-install-button button[slot="activate"] {
+      font: 600 1rem system-ui, sans-serif; padding: 12px 22px; border: 0; border-radius: 8px;
+      background: var(--accent); color: var(--accent-text); cursor: pointer;
+    }
+    .unsupported { color: var(--warn); }
+    ol, ul { padding-left: 22px; margin: 0; }
+    li { margin-bottom: 6px; }
+    code { background: var(--code); padding: 1px 6px; border-radius: 5px; font-size: 0.9em; }
+    a { color: var(--accent); }
+    .foot { color: var(--muted); font-size: 0.88rem; text-align: center; margin-top: 28px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>OBD2-BLE</h1>
+  <p class="lead">OBD-II gauges and trouble codes on a CYD or Freenove ESP32 display, using a <strong>BLE</strong> ELM327 adapter. Version <strong>0.2.0</strong>.</p>
+
+  <section class="card">
+    <h2>Install</h2>
+    <label for="board">Your board</label>
+    <select id="board">
+      <option value="cyd.json">2.8" CYD, ILI9341: the standard CYD (try this first)</option>
+      <option value="cyd2usb.json">2.8" CYD, ST7789: some "2 USB" boards</option>
+      <option value="cyd2b.json">2.8" CYD, ILI9341 inverted colours</option>
+      <option value="cyd40.json">4.0" CYD / Freenove ESP32 Display, ST7796 480&times;320</option>
+      <option value="freenove4.json">Freenove FNK0104S 4.0" ESP32-S3 (native USB, no CH340)</option>
+    </select>
+    <p class="hint">Pick by display, not by number of USB ports. Wrong choice = white screen or a negative picture. Nothing is damaged, just try another one. You don't pick a vehicle here: the board reads the VIN and sets itself up.</p>
+    <esp-web-install-button id="install" manifest="cyd.json">
+      <button slot="activate">Install</button>
+      <span slot="unsupported" class="unsupported">This browser can't flash boards. Use Chrome or Edge on a computer.</span>
+      <span slot="not-allowed" class="unsupported">The page must be opened over https.</span>
+    </esp-web-install-button>
+    <p class="hint">Plug the board in by USB, click Install and choose its serial port. No port listed? The 2.8"/4.0" CYD boards need the <a href="https://www.wch-ic.com/downloads/CH341SER_EXE.html" target="_blank" rel="noopener">CH340 driver</a>; the Freenove ESP32-S3 board uses its native USB and needs no driver on Windows 10/11, macOS or Linux.</p>
+  </section>
+
+  <section class="card">
+    <h2>You also need</h2>
+    <ul>
+      <li>A <strong>BLE</strong> ELM327 adapter (e.g. a Vgate iCar Pro BLE 4.0). Its GATT profile is unverified against every adapter &mdash; see the <a href="https://github.com/Grey-Lancaster/OBD2_BLE#%EF%B8%8F-ble-profile-unverified" target="_blank" rel="noopener">README</a> if connecting fails. BLE-only adapters work here; a <strong>Bluetooth Classic</strong>-only adapter does not (use <a href="https://github.com/Grey-Lancaster/CYD-OBD2" target="_blank" rel="noopener">CYD-OBD2</a> instead).</li>
+      <li>A vehicle with OBD-II: 1996 or newer in the US (2001+ petrol, 2004+ diesel in Europe).</li>
+      <li>USB power in the vehicle for the board.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>First start</h2>
+    <ol>
+      <li><strong>Touch calibration:</strong> the 2.8"/4.0" CYD boards ask you to tap the crosshairs (hold a finger on the screen while it starts to redo this later). The Freenove ESP32-S3 board's capacitive touch needs no calibration.</li>
+      <li><strong>Find the adapter:</strong> plug the ELM327 into the OBD port and turn the key ON. The board scans for BLE devices and picks the adapter (or lists what it found so you can choose).</li>
+      <li><strong>Connect:</strong> the first protocol search can take up to 30 seconds. Then the board reads the VIN and shows the gauges.</li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>Screens</h2>
+    <ul>
+      <li><strong>GAUGES:</strong> RPM, MPH, coolant, intake air, battery, load, throttle, fuel trims. Tap the top half for night brightness.</li>
+      <li><strong>CODES:</strong> check engine light, stored and pending codes with descriptions, clear codes (asks first).</li>
+      <li><strong>LINK:</strong> detected vehicle and VIN, adapter, protocol, readings per second, reconnect, new adapter, touch calibration, WiFi (home mode) with OTA updates.</li>
+    </ul>
+  </section>
+
+  <p class="foot">Source, releases and issues: <a href="https://github.com/Grey-Lancaster/OBD2_BLE" target="_blank" rel="noopener">github.com/Grey-Lancaster/OBD2_BLE</a></p>
+</main>
+<script>
+  // The dropdown points the install button at that board's manifest.
+  const sel = document.getElementById('board');
+  const btn = document.getElementById('install');
+  try {
+    const saved = localStorage.getItem('obd2ble-board');
+    if (saved && [...sel.options].some(o => o.value === saved)) sel.value = saved;
+  } catch (e) {}
+  btn.setAttribute('manifest', sel.value);
+  sel.addEventListener('change', () => {
+    btn.setAttribute('manifest', sel.value);
+    try { localStorage.setItem('obd2ble-board', sel.value); } catch (e) {}
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "OBD2-BLE 0.2.0 (Freenove 4.0in ESP32-S3)",
+  "version": "0.2.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "improv": false,
+      "parts": [
+        { "path": "freenove4.bin", "offset": 0 }
+      ]
+    }
+  ]
+}
