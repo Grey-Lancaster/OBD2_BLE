@@ -16,7 +16,32 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        env: [cyd, cyd2usb, cyd2b, cyd40]
+        include:
+          - env: cyd
+            chip: esp32
+            flash_freq: 40m
+            flash_size: 4MB
+            boot_offset: 0x1000
+          - env: cyd2usb
+            chip: esp32
+            flash_freq: 40m
+            flash_size: 4MB
+            boot_offset: 0x1000
+          - env: cyd2b
+            chip: esp32
+            flash_freq: 40m
+            flash_size: 4MB
+            boot_offset: 0x1000
+          - env: cyd40
+            chip: esp32
+            flash_freq: 40m
+            flash_size: 4MB
+            boot_offset: 0x1000
+          - env: freenove4
+            chip: esp32s3
+            flash_freq: 80m
+            flash_size: 16MB
+            boot_offset: 0x0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -36,12 +61,12 @@ jobs:
           B=.pio/build/${{ matrix.env }}
           mkdir -p dist
           BOOT=$(find ~/.platformio/packages/framework-arduinoespressif32 -name boot_app0.bin | head -1)
-          # partitions.csv layout: bootloader 0x1000, partitions 0x8000, otadata 0xe000, app0 0x10000.
-          # The factory image is flashed at offset 0 (web installer / esptool).
-          esptool.py --chip esp32 merge_bin \
+          # partitions.csv layout: bootloader at $boot_offset (0x1000 on ESP32, 0x0 on ESP32-S3),
+          # partitions 0x8000, otadata 0xe000, app0 0x10000. Factory image flashes at offset 0.
+          esptool.py --chip ${{ matrix.chip }} merge_bin \
             -o dist/OBD2-BLE-${{ matrix.env }}-factory.bin \
-            --flash_mode dio --flash_freq 40m --flash_size 4MB \
-            0x1000 $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT" 0x10000 $B/firmware.bin
+            --flash_mode dio --flash_freq ${{ matrix.flash_freq }} --flash_size ${{ matrix.flash_size }} \
+            ${{ matrix.boot_offset }} $B/bootloader.bin 0x8000 $B/partitions.bin 0xe000 "$BOOT" 0x10000 $B/firmware.bin
           # App-only image for WiFi updates (http://obd2.local/update).
           cp $B/firmware.bin dist/OBD2-BLE-${{ matrix.env }}-firmware.bin
           ls -l dist
@@ -73,6 +98,7 @@ jobs:
             | `cyd2usb` | 2.8" ST7789: "2 USB" boards with an ST7789 display |
             | `cyd2b` | 2.8" ILI9341, inverted colours |
             | `cyd40` | 4.0" ST7796 480×320 (native layout, not the 2.8" design scaled up) |
+            | `freenove4` | Freenove FNK0104S 4.0" ESP32-S3, same 480×320 panel, capacitive touch, native USB |
 
             Wrong file = white screen or a negative picture. Nothing is damaged, just try another one.
 
@@ -81,7 +107,11 @@ jobs:
             is unverified (see README); if connecting fails, the firmware logs what it tried over
             USB serial.
 
-            `*-factory.bin` is the complete image, flashed at offset 0:
+            Easiest: use the **[web installer](https://grey-lancaster.github.io/OBD2_BLE/)** (Chrome
+            or Edge, board plugged in by USB, no install needed).
+
+            `*-factory.bin` is the complete image, flashed at offset 0 (0x1000 on ESP32 boards,
+            0x0 on `freenove4`'s ESP32-S3):
             `esptool.py --chip esp32 write_flash 0x0 OBD2-BLE-cyd-factory.bin`
 
             `*-firmware.bin` is the app only, for WiFi updates: open `http://obd2.local/update`

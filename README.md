@@ -55,7 +55,10 @@ with whatever it finds and rebuild the main firmware.
 
 ## Build / flash
 
-Same as CYD-OBD2:
+Easiest: the **[web installer](https://grey-lancaster.github.io/OBD2_BLE/)** (Chrome or Edge) —
+plug the board in by USB, pick it from the dropdown, click Install. No PlatformIO needed.
+
+To build from source, same as CYD-OBD2:
 
 ```
 pio run -e cyd -t upload
@@ -67,7 +70,11 @@ app slots). Libraries: `bodmer/TFT_eSPI@2.5.43`, `powerbroker2/ELMDuino@3.4.1`,
 Windows, `.\flash.ps1` finds the CH340 port and flashes `bin/` with esptool.
 
 Build options (same panels as CYD-OBD2): `cyd` (2.8" ILI9341, try first), `cyd2usb` (2.8"
-ST7789), `cyd2b` (2.8" ILI9341 inverted), `cyd40` (4.0" ST7796).
+ST7789), `cyd2b` (2.8" ILI9341 inverted), `cyd40` (4.0" ST7796 480×320, resistive touch).
+
+Also supported: `freenove4`, the Freenove FNK0104S 4.0" board — an **ESP32-S3** (native USB,
+no CH340 driver needed) with the same 480×320 ST7796 panel as `cyd40` but **FT6336U capacitive
+touch** over I2C instead of XPT2046, so no touch calibration is needed on first start.
 
 ## Status
 
