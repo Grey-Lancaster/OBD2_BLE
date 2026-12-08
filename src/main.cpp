@@ -34,7 +34,7 @@
 #include <TouchWifiProvisioner.h>
 #include "dtc_text.h"
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 #define DEFAULT_HOSTNAME "obd2"  // http://obd2.local in home mode; configurable on the web page
 
 // 2.8" CYD resistive touch (XPT2046 on its own pins, bit-banged)
@@ -1749,7 +1749,7 @@ static void drawCodesPage() {
                   "Engine OFF, key ON.", "CLEAR CODES");
       break;
     case CV_CONFIRM_ERASE:
-      drawConfirm("Erase code history?", "Deletes the saved history for this", "vehicle on the CYD. Nothing is sent",
+      drawConfirm("Erase code history?", "Deletes the saved history for this", "vehicle on the device. Nothing is sent",
                   "to the vehicle.", "This cannot be undone.", "ERASE");
       break;
   }
@@ -1934,6 +1934,16 @@ static void drawPickList() {
   }
   drawButton(BTN_RESCAN, "SCAN AGAIN", C_ACCENT);
   drawButton(BTN_PICKHOME, "WIFI (HOME)", C_TEXT);
+}
+
+// Tapping NEW ADAPTER means the currently saved adapter is wrong; forget it so a stray failure
+// (e.g. backing out to WIFI (HOME) without picking a new one) can't fall back to reconnecting
+// to it again. useAdapter() overwrites all of this as soon as a new pick is actually made.
+static void forgetAdapter() {
+  haveAdapter = false;
+  prefs.remove("mac");
+  prefs.remove("atype");
+  prefs.remove("name");
 }
 
 static void useAdapter(const Found &f) {
@@ -2304,7 +2314,7 @@ static void handleRoot() {
 
   String tags[8];
   int nv = histVehicles(tags, 8);
-  if (nv == 0) h += F("<div class='card'>No codes recorded yet. Codes are saved each time the CYD reads them in the vehicle.</div>");
+  if (nv == 0) h += F("<div class='card'>No codes recorded yet. Codes are saved each time the device reads them in the vehicle.</div>");
   for (int v = 0; v < nv; v++) {
     String key = "dv_" + tags[v];
     unsigned nDrives = prefs.getUShort(key.c_str(), 0);
@@ -2660,7 +2670,7 @@ static void homeStartServices() {
   ElegantOTA.begin(&web);
   ElegantOTA.onStart([]() {
     homeOtaRunning = true;
-    showMessage("Updating firmware", "Receiving over WiFi...", "Don't unplug the CYD.");
+    showMessage("Updating firmware", "Receiving over WiFi...", "Don't unplug the device.");
   });
   ElegantOTA.onEnd([](bool ok) {
     homeOtaRunning = false;
@@ -2798,6 +2808,7 @@ static void handleTap(int x, int y) {
         nextAttempt = 0;
       } else if (hit(BTN_PICK, x, y)) {
         dbgLogf("Tap: NEW ADAPTER");
+        forgetAdapter();
         enterPick(false);
       } else if (hit(BTN_HOME, x, y)) {
         dbgLogf("Tap: WIFI (from connect screen)");
@@ -2836,6 +2847,7 @@ static void handleTap(int x, int y) {
       nextAttempt = 0;
     } else if (hit(BTN_NEWADAPTER, x, y)) {
       finishPending();
+      forgetAdapter();
       enterPick(false);
     } else if (hit(BTN_TOUCHCAL, x, y)) {
 #ifndef BOARD_FREENOVE_S3
