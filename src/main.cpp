@@ -161,8 +161,24 @@ static void showMessage(const char *title, const String &l1 = "", const String &
   tft.setTextColor(color, C_BG);
   tft.drawString(title, W / 2, SY(70), 4);
   tft.setTextColor(C_TEXT, C_BG);
+#ifdef BOARD_CYD40
+  // Short status lines ("IOS-Vlink", "BLE...") read better a size up on the 4" panel; a long
+  // one ("Key ON so the adapter has power.") would overflow the screen at that size, so each
+  // line falls back to the normal size on its own -- and l2 drops further down when l1 grew,
+  // so a taller l1 never collides with it.
+  int f1 = 2;
+  if (l1.length()) {
+    f1 = tft.textWidth(l1, 4) <= W - SX(24) ? 4 : 2;
+    tft.drawString(l1, W / 2, SY(112), f1);
+  }
+  if (l2.length()) {
+    int f2 = tft.textWidth(l2, 4) <= W - SX(24) ? 4 : 2;
+    tft.drawString(l2, W / 2, SY(112) + (f1 == 4 ? SY(34) : SY(22)), f2);
+  }
+#else
   if (l1.length()) tft.drawString(l1, W / 2, SY(112), 2);
   if (l2.length()) tft.drawString(l2, W / 2, SY(134), 2);
+#endif
 }
 
 // Always full brightness (a tap-to-dim night mode was too easy to trigger by accident in the car).
@@ -1647,11 +1663,29 @@ static void drawConfirm(const char *title, const char *l1, const char *l2, const
   tft.setTextColor(C_WARN, C_BG);
   tft.drawString(title, W / 2, SY(40), 4);
   tft.setTextColor(C_TEXT, C_BG);
+#ifdef BOARD_CYD40
+  // Same per-line auto-fit as showMessage(): each of these sentences grows a size on the 4"
+  // panel only if it still fits the screen width at that size, and y always advances by
+  // however tall the line actually came out, so nothing overlaps regardless of the mix.
+  int y = SY(82);
+  auto confirmLine = [&](const char *s, uint16_t color) {
+    tft.setTextColor(color, C_BG);
+    int f = tft.textWidth(s, 4) <= W - SX(24) ? 4 : 2;
+    tft.drawString(s, W / 2, y, f);
+    y += f == 4 ? SY(30) : SY(18);
+  };
+  confirmLine(l1, C_TEXT);
+  confirmLine(l2, C_TEXT);
+  confirmLine(l3, C_TEXT);
+  y += SY(14);  // extra breathing room before the standalone warning line
+  confirmLine(warn, C_WARN);
+#else
   tft.drawString(l1, W / 2, SY(82), 2);
   tft.drawString(l2, W / 2, SY(100), 2);
   tft.drawString(l3, W / 2, SY(118), 2);
   tft.setTextColor(C_WARN, C_BG);
   tft.drawString(warn, W / 2, SY(150), 2);
+#endif
   drawButton(BTN_CANCEL, "CANCEL", C_LABEL);
   drawButton(BTN_CONFIRM, okLabel, C_BAD);
 }
@@ -1818,6 +1852,20 @@ static void drawPickList() {
   tft.setTextColor(C_ACCENT, C_BG);
   tft.drawString("Pick your OBD adapter", W / 2, SY(6), 4);
   if (foundCount == 0) {
+#ifdef BOARD_CYD40
+    int y = SY(70);
+    auto pickMsgLine = [&](const char *s, uint16_t color, int normalGapAfter) {
+      tft.setTextColor(color, C_BG);
+      int f = tft.textWidth(s, 4) <= W - SX(24) ? 4 : 2;
+      tft.drawString(s, W / 2, y, f);
+      y += SY(normalGapAfter) + (f == 4 ? SY(12) : 0);
+    };
+    pickMsgLine("No Bluetooth adapters found.", C_TEXT, 26);
+    pickMsgLine("Plug the ELM327 into the OBD port,", C_TEXT, 18);
+    pickMsgLine("turn the key ON, then scan again.", C_TEXT, 32);
+    pickMsgLine("(Close any phone app connected to", C_LABEL, 18);
+    pickMsgLine("it first: most allow one link.)", C_LABEL, 0);
+#else
     tft.setTextColor(C_TEXT, C_BG);
     tft.drawString("No Bluetooth adapters found.", W / 2, SY(70), 2);
     tft.drawString("Plug the ELM327 into the OBD port,", W / 2, SY(96), 2);
@@ -1825,6 +1873,7 @@ static void drawPickList() {
     tft.setTextColor(C_LABEL, C_BG);
     tft.drawString("(Close any phone app connected to", W / 2, SY(146), 2);
     tft.drawString("it first: most allow one link.)", W / 2, SY(164), 2);
+#endif
   }
   for (int i = 0; i < foundCount; i++) {
     int y = SY(40) + i * SY(31);
