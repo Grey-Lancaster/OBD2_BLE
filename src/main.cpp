@@ -1963,7 +1963,11 @@ static void onBleDeviceFound(const char *name, const uint8_t mac[6], uint8_t add
   foundCount++;
 }
 
-static void scanAdapters() {
+// allowAutoPick skips the picker list and connects straight away when exactly one BLE device
+// looks like an OBD adapter. That shortcut is only for the very first, unattended setup: once
+// the user has explicitly asked to pick a (different) adapter, always show the list, even if
+// only one device (possibly the same wrong one) is currently in range.
+static void scanAdapters(bool allowAutoPick) {
   dbgLogf("scanAdapters: starting 10s scan");
   showMessage("Scanning for adapters", "Looking for BLE devices (10 s)...", "Key ON so the adapter has power.");
   bleDisconnect();
@@ -1977,16 +1981,16 @@ static void scanAdapters() {
     }
   }
   dbgLogf("scanAdapters: done, %d device(s) found, %d look like an OBD adapter", foundCount, nObd);
-  if (nObd == 1) {  // exactly one adapter-looking device: use it straight away
+  if (allowAutoPick && nObd == 1) {  // exactly one adapter-looking device: use it straight away
     useAdapter(found[obdIdx]);
     return;
   }
   drawPickList();
 }
 
-static void enterPick() {
+static void enterPick(bool allowAutoPick = true) {
   state = ST_PICK;
-  scanAdapters();
+  scanAdapters(allowAutoPick);
 }
 
 // ------------------------------------------------------------------ connecting
@@ -2768,7 +2772,7 @@ static void handleTap(int x, int y) {
     case ST_PICK:
       if (hit(BTN_RESCAN, x, y)) {
         dbgLogf("Tap: RESCAN");
-        scanAdapters();
+        scanAdapters(false);
         return;
       }
       if (hit(BTN_PICKHOME, x, y)) {
@@ -2794,7 +2798,7 @@ static void handleTap(int x, int y) {
         nextAttempt = 0;
       } else if (hit(BTN_PICK, x, y)) {
         dbgLogf("Tap: NEW ADAPTER");
-        enterPick();
+        enterPick(false);
       } else if (hit(BTN_HOME, x, y)) {
         dbgLogf("Tap: WIFI (from connect screen)");
         enterHome();
@@ -2832,7 +2836,7 @@ static void handleTap(int x, int y) {
       nextAttempt = 0;
     } else if (hit(BTN_NEWADAPTER, x, y)) {
       finishPending();
-      enterPick();
+      enterPick(false);
     } else if (hit(BTN_TOUCHCAL, x, y)) {
 #ifndef BOARD_FREENOVE_S3
       calibrateTouch();
